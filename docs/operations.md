@@ -35,7 +35,17 @@ Dry-run and apply have separate checkpoints, so previewing does not consume appl
 - Scores at least `0.70` and below `0.85` are review decisions written as JSON to stdout; they do not remove mail from the Inbox.
 - The app preserves read/unread state. It is not intended to send or delete email or to change Gmail Spam rules.
 
-There is no built-in Slack, email, SMS, webhook, or digest delivery in this interface. A review event on stdout is not a delivered alert. Any external forwarding is a separate integration requiring privacy review and approval; do not describe it as already configured.
+### Slack review alerts
+
+No need to repeat Gmail, Pub/Sub, or Jev setup. In the existing checkout, with the user's approval for one synthetic test post, run:
+
+```sh
+npm run slack:setup -- --config /absolute/private/config.json --channel CHANNEL_ID --token-file /absolute/private/slack-bot.key --send-test
+```
+
+Use the installation's existing private config. Omit `--config` only if it uses the default location. Use an approved [Slack app](https://api.slack.com/apps) installed in the intended workspace, with bot scope `chat:write` and an invitation to the selected `C…` or `G…` channel. Keep its bot token in a private mode-`0600` file outside the repo; do not put the token itself in the command or chat. The test contains no Gmail data. On success the command saves only `slack.channelId` and `slack.tokenFile`. It never starts or restarts the worker; an already-running worker picks up the change on its next approved restart.
+
+Only **70% to below 85%** scores post, only during apply. The alert contains the score and Gmail message ID—not sender, subject or body. A local ledger remembers the last 10,000 confirmed posts to suppress normal replays; it does not guarantee exactly-once across a crash after Slack accepts a request. Slack failures emit a sanitized worker-log event and do not stall Gmail; failed posts are not queued. Email, SMS, webhook and digest delivery are not built in.
 
 ## Sender-domain whitelist
 

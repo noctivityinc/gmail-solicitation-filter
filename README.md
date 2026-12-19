@@ -58,7 +58,7 @@ A pull subscription requires outbound connectivity only: **no webhook, MX change
 - Conservative operational/customer/automated-message and verified-relationship protections; a `Re:` subject or forged reply header alone is not a trusted relationship.
 - Deterministic safety and pitch checks, with required Jev scoring for unresolved mail.
 - Route at confidence `>= 0.85`; review output at `>= 0.70` and `< 0.85`.
-- Review events are **JSON on stdout**, not built-in Slack/email/webhook alerts.
+- Review events appear as JSON on stdout. [Optional Slack alerts](docs/operations.md#slack-review-alerts) can be added to an existing install without repeating Gmail, Pub/Sub, or Jev setup.
 - Daily watch renewal, periodic history reconciliation, persistent state, and retry behavior in the worker.
 - No general historical backfill command; first synchronization records a baseline.
 

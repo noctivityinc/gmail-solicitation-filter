@@ -6,9 +6,26 @@ import {atomicJSON,readJSON,loadDomains,lock,privateFile} from './storage.js';
 import {initialize,sync,renewWatch,notificationHandler,validateState} from './sync.js';
 import {processMessage} from './filter.js';
 import {scoreEmail} from './model.js';
+import {postReviewAlert} from './review-alerts.js';
 const print=value=>console.log(JSON.stringify(value));
 function readState(file){if(fs.existsSync(file))privateFile(file);return readJSON(file);}
 function prepare(config){fs.mkdirSync(config.stateDir,{recursive:true,mode:0o700});const s=fs.lstatSync(config.stateDir);if(!s.isDirectory()||s.isSymbolicLink()||(s.mode&0o077))throw Error('stateDir must be a private directory (mode 700)');return lock(path.join(config.stateDir,'runner'));}
+async function notifyReview(config,id,decision,emit,fetch){
+ const file=path.join(config.stateDir,'review-alerts.json');
+ let stage='read-delivery-state';
+ try{
+  const delivered=readState(file)??[];
+  if(!Array.isArray(delivered)||delivered.some(id=>typeof id!=='string'))throw Error('Invalid delivery state');
+  if(delivered.includes(id))return;
+  stage='post';
+  await postReviewAlert(config.slack,{id,action:decision.action,probability:decision.probability},{fetch});
+  stage='save-delivery-state';
+  atomicJSON(file,[...delivered,id].slice(-10000));
+ }catch{
+  // Slack is best-effort. Never stall the Gmail checkpoint or expose provider/file errors.
+  emit({event:'slack-review-alert-failed',id,stage});
+ }
+}
 async function session(config,options){
  const gmail=options.gmail||gmailClient(config),emit=options.emit||print,apply=options.apply===true;
  const baselineFile=path.join(config.stateDir,'baseline.json');const prior=readState(baselineFile);
@@ -25,7 +42,9 @@ async function session(config,options){
   if(typeof m.internalDate!=='string'||!/^\d+$/.test(m.internalDate)||!Number.isSafeInteger(Number(m.internalDate)))throw Error('Missing or invalid Inbox internalDate; retry required');
   // No historic backfill, including recovery scans or label-added history events.
   if(Number(m.internalDate)<=baseline.startedAt)return;
-  emit(await process(id));
+  const decision=await process(id);
+  emit(decision);
+  if(apply&&config.slack!==undefined&&decision?.action==='review')await notifyReview(config,id,decision,emit,options.slackFetch);
  };
  const runSync=()=>sync(gmail,state,handle,x=>atomicJSON(file,x),{reconcileMs:config.reconcileSeconds*1000});
  return {gmail,baseline,runSync,initialized:!prior,emit};
