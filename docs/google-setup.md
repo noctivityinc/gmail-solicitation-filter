@@ -4,6 +4,8 @@ This is a self-hosted installation, not a hosted OAuth service. You own the Goog
 
 Read [privacy and security](privacy.md) before authorization. Follow the repository's [command reference](../COMMANDS.md) for application commands; the Google CLI commands below create real cloud resources and require your approval.
 
+**Agent workflow:** Resume, don't restart. Check existing resources and authorized access first; use that access to make the approved project/API, topic, subscription, and IAM changes yourself. With a valid Gmail grant, go straight to Pub/Sub setup. If a grant is missing, prepare the supported callback and hand the mailbox owner a private sign-in link. Only ask them to act when Google requires their consent or you lack a specific permission. Use the commands and details below as reference, not as a checklist to hand to the user.
+
 ## 1. Check ownership before creating anything
 
 Choose the intended Gmail account and a dedicated Google Cloud project you control. Confirm whether a Workspace administrator restricts OAuth clients, restricted Gmail scopes, third-party model processing, service-account keys, or external IAM principals. Ask the administrator to approve the intended client and narrowly scoped permissions; do not work around policy.
@@ -90,7 +92,7 @@ The app uses a configured `pubsub.keyFile` explicitly when nonempty; otherwise i
 
 ## 5. Complete mailbox authorization in the chosen mode
 
-Use the application's documented auth command from [COMMANDS.md](../COMMANDS.md), after its private configuration points to the downloaded mode-matched client JSON and private token destination. The mailbox owner must personally choose the account and approve the permissions in a normal browser. Verify the authorized mailbox against the intended account before enabling mutations.
+Skip this section if the installation already has a verified compatible grant. Otherwise, use the application's documented auth command from [COMMANDS.md](../COMMANDS.md), after the agent prepares the matching client, private token destination, and reachable callback. Give the mailbox owner the generated link privately. The owner chooses the account and approves in a normal browser; the callback handles the code automatically. Verify the authorized mailbox before enabling mutations.
 
 Desktop uses only its supported loopback redirect. Web uses the explicitly configured exact HTTPS redirect and trusted proxy; follow [Web authorization](web-oauth.md), including the secret HTTPS start link and browser cookie. The auth process reports the actual mailbox via a consented Gmail profile read; verify it against the intended account. Google's out-of-band copy/paste authorization-code flow is deprecated and unsupported. Never collect codes in chat or expose the loopback listener on a public interface.
 

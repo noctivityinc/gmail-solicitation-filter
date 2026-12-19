@@ -6,54 +6,18 @@ Moves high-confidence cold pitches out of the Inbox into `Solicitations`, while 
 
 This is source you run, **not a hosted service**. There are no shared OAuth clients or model keys. Gmail delivers the message first; this filter cannot guarantee suppression of phone or desktop notifications.
 
-## Hand this to your agent
+## Quick start for installing agents
 
-Copy this prompt to an agent that can inspect a local checkout and run commands on your chosen host:
+**The mailbox owner's job: confirm the mailbox, approve any needed Google Cloud changes, and open a private Google sign-in link if a new grant is needed.** The agent owns the setup and verification. Do not make the mailbox owner relay questions between agents or run commands you can run yourself.
 
-```text
-Install https://github.com/noctivityinc/gmail-solicitation-filter for me.
-Read README.md, COMMANDS.md, SECURITY.md, and docs/ before acting. Inspect
-current CLI help and generated configuration; use only commands actually
-supported.
+1. **Check what's already set up.** Inspect the current checkout, private config, authorized Google integration, and any existing Gmail watch. If this installation has a usable grant for this mailbox and the matching client, reuse it. Don't redo consent or set up ngrok just to add Pub/Sub. Resume from the first missing step; don't ask the user to recreate resources or supply credentials you already have authorized access to.
+2. **Set up Google Cloud using existing access.** In the OAuth client's project, enable Gmail and Pub/Sub as needed. Reuse or provision the topic, pull subscription, and narrowly scoped IAM using the [Google setup commands](docs/google-setup.md#3-create-a-topic-and-a-pull-subscription). Request approval for the scoped changes, then do the work yourself. If you're missing permission, name the exact blocked action and who can approve it. A pull subscription doesn't need a public callback or webhook.
+3. **If Gmail needs a new grant, give the owner one private sign-in link.** The agent prepares the OAuth client and callback **before** handing off the link. Use Desktop if the browser can reach the loopback listener; otherwise use Web OAuth on an [approved HTTPS route](docs/web-oauth.md). Don't lead with ngrok. If no safe route is available, state the one specific blocker and the shortest supported alternative. Never ask for OAuth codes, tokens, or passwords in chat.
+4. **Verify in dry-run.** Install on Linux with Node.js 22+, run the tests, verify the intended account, and start only the approved dry-run checks with models off. Coordinate any existing watch before registering one. Report what's verified and what's still blocked. Don't enable continuous operation, email moves, models, historical cleanup, or test sends without separate approval.
 
-For HTTPS/ngrok, follow the preflight in docs/web-oauth.md. Check available
-settings yourself or accept a current confirmation from the tunnel operator.
-Do not send the mailbox owner to the ngrok dashboard or block on ordinary
-metadata retention. Hold real sign-in only for unresolved secret-capture
-checks, not synthetic route tests.
+For the commands, start at [Installation](#installation). Use [Google setup](docs/google-setup.md) for project and IAM details. Open the HTTPS guide only if you actually need Web OAuth.
 
-Check for an existing compatible Gmail grant for this installation before
-setting up a callback. Adding Pub/Sub alone does not require fresh Google consent.
-Use my own Google Cloud project, mode-matched OAuth client, mailbox authorization,
-and Pub/Sub subscriber identity. If a new grant is needed, choose local Desktop
-or remote Web HTTPS mode before client creation; see docs/web-oauth.md for safeguards.
-First discover and coordinate any existing
-Gmail watch/worker so you do not disrupt another integration. Keep credentials
-and runtime files outside the checkout. Ask me for private local file paths,
-never passwords, authorization codes, token JSON, or API keys in chat.
-
-Start with provider none and explicit --dry-run. Obtain separate approval for
-cloud changes, mailbox reads/watch creation, any external model processing,
-continuous hosting, and --apply. Do not send test emails, backfill old mail,
-clean up old labels, or replace an existing integration without approval.
-
-Run the synthetic tests and local checks. Distinguish those from real OAuth,
-watch renewal, and incoming-mail tests. Before apply, explain the pending
-post-installation window and show what was actually verified. Give me a
-resume note, how to stop the actual worker, and a scoped rollback/uninstall
-plan. Stop and report any missing implementation instead of inventing flags.
-```
-
-### What you will need to do personally
-
-- Choose an **always-on Linux host** with Node.js 22 or later. A sleeping laptop will not continuously process mail.
-- Create or select your own Google Cloud project and approve its resources, billing requirements, and administrator policies.
-- **Before client creation**, choose local **Desktop app** (default loopback) or remote **Web application** (HTTPS/ngrok). A Desktop client cannot be reused for Web; download your own matching JSON privately. See [remote HTTPS setup](docs/web-oauth.md).
-- Select the intended Google account in a browser and approve the restricted `gmail.modify` permission. No Gmail password or app password goes to the agent.
-- Decide whether to keep classification local (`none`) or approve an optional paid model and its data terms.
-- Review dry-run results, then explicitly authorize routing if you want it enabled.
-
-The agent can guide setup, but cannot honestly skip Google consent, organization restrictions, your privacy choices, or a host/browser limitation.
+**Prompt to give your agent:** “Pull the latest `main`, reread the README’s Quick start, and resume from the first missing step. Do the setup with your existing authorized access. Bring me in only for a specific permission, a Google sign-in link, or an approval.”
 
 ## How it works
 
@@ -109,7 +73,7 @@ Inspect the generated configuration, `config.example.json`, and the [configurati
 Follow [docs/google-setup.md](docs/google-setup.md):
 
 1. Enable Gmail and Pub/Sub APIs.
-2. Choose Desktop loopback or remote Web HTTPS **before client creation**, then configure consent and create the matching OAuth client. Web needs a separate installation-owned Web client in the same project, exact registered HTTPS redirect and a trusted prefix-only route; see [Web setup](docs/web-oauth.md).
+2. Reuse a compatible mailbox grant and matching client when available. Only if a grant is missing, choose Desktop loopback or remote Web HTTPS **before client creation**, prepare the callback and client, then give the mailbox owner the generated sign-in link.
 3. Create a topic in the OAuth client's **same project**, grant Google's Gmail publisher topic-level publish permission, and create a pull subscription.
 4. Configure separate subscriber ADC credentials with narrow subscription access.
 5. Populate the private config using implemented fields and local file paths.
