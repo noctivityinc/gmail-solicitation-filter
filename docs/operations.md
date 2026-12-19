@@ -42,10 +42,10 @@ Optional [Slack review alerts](terminal-setup.md#slack-review-alerts) post the s
 An existing install can use `npm run setup -- --slack-only` in a private terminal, or keep using the `npm run slack:setup` command:
 
 ```sh
-npm run slack:setup -- --config /absolute/private/config.json --channel CHANNEL_ID --token-file /absolute/private/slack-bot.key --send-test
+npm run slack:setup -- --config /absolute/private/config.json --channel CHANNEL_ID --send-test
 ```
 
-Run only after approval for a synthetic test in that channel. `--config` is optional for the default path. Use an approved Slack app with `chat:write` that is invited to the channel. The token stays in a private mode-`0600` file outside the repo. Both commands leave Gmail, Pub/Sub and Jev config unchanged; neither starts or restarts a worker.
+Run only after approval for a synthetic test in that channel. `--config` is optional for the default path. Run from the worker's environment with `HERMES_HOME` set to the same agent profile already connected to Slack; this invokes `hermes send` using that profile. No separate Slack app, token, or token file is needed. The existing Slack connection must have permission to post to the exact channel. If a previous version set a token file for the same channel, this command replaces that config reference after a successful test, without deleting the old file. Both commands leave Gmail, Pub/Sub and Jev config unchanged; neither starts or restarts a worker. An explicitly supplied `--token-file` remains supported for non-agent deployments only.
 
 ## Sender-domain whitelist
 

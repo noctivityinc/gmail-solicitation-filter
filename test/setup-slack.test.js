@@ -10,8 +10,8 @@ function fixture(t,answers,approvals){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'setup-slack-'));
  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const printed=[],saved=[],posted=[];
- return {dir,printed,saved,posted,io:{ask:async()=>answers.shift(),confirm:async()=>approvals.shift(),print:line=>printed.push(line),secret:async()=> 'xoxb-synthetic-bot'},save:value=>saved.push(value),testPost:async(slack,opts)=>{
-  assert.equal(opts.approved,true);assert.equal(fs.readFileSync(slack.tokenFile,'utf8').trim(),'xoxb-synthetic-bot');
+ return {dir,printed,saved,posted,io:{ask:async()=>answers.shift(),confirm:async()=>approvals.shift(),print:line=>printed.push(line),secret:async()=>assert.fail('Setup must not ask for a Slack token')},save:value=>saved.push(value),testPost:async(slack,opts)=>{
+  assert.equal(opts.approved,true);assert.equal(slack.tokenFile,undefined);
   posted.push(slack.channelId);return {posted:true,channelId:slack.channelId};
  }};
 }
@@ -20,7 +20,7 @@ test('interactive Slack setup verifies the selected channel before persisting',a
  const f=fixture(t,['C123456789',''],[true,true]);
  const result=await setupSlack({io:f.io,installerDir:f.dir,config:{},save:f.save,testPost:f.testPost});
  assert.deepEqual(f.posted,['C123456789']);assert.equal(result.slack.channelId,'C123456789');
- assert.deepEqual(f.saved,[result]);assert.equal(fs.statSync(result.slack.tokenFile).mode&0o777,0o600);
+ assert.deepEqual(f.saved,[result]);assert.deepEqual(result.slack,{channelId:'C123456789'});assert.deepEqual(fs.readdirSync(f.dir),[]);
  assert.doesNotMatch(f.printed.join('\n'),/xoxb-synthetic-bot/);
 });
 

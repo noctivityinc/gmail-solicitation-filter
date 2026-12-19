@@ -12,11 +12,11 @@ The installer drives setup and pauses only for decisions, credentials or work th
 
 ## Slack review alerts
 
-The terminal installer offers Slack after Jev. Use an approved [Slack app](https://api.slack.com/apps), add the bot scope `chat:write`, install it in the workspace, and invite it to the chosen channel. The installer asks for the exact `C…` or `G…` channel ID and a private mode-`0600` token file or a hidden bot-token prompt. It saves the destination only after you approve a synthetic test post and Slack confirms the exact channel. No mailbox data is included in the test. Skip if you don't want alerts. To revisit a skipped setup, run `npm run setup -- --slack` (with the same `--config` argument if applicable).
+The terminal installer offers Slack after Jev. It asks for the exact `C…` or `G…` channel ID and reuses the existing Hermes Slack connection via `hermes send`. Run setup and the worker with `HERMES_HOME` pointing to that agent's existing profile. Do not ask for a new app or token. The existing app needs permission to post in that destination. Setup saves the destination only after you approve a synthetic test and the sender confirms the exact channel. Skip if you don't want alerts; use `npm run setup -- --slack` to revisit a skipped step.
 
 Once enabled, only Jev review scores **at least 70% and below 85%** post during apply. Dry-run, high-confidence moves and below-threshold messages do not post. Alerts disclose the score and Gmail message ID only. Keep the channel limited to authorized reviewers. See [operations](operations.md#what-a-decision-does) for delivery behavior.
 
-**Already authorized Gmail, Pub/Sub, and Jev?** Run `npm run setup -- --slack-only --config /absolute/private/config.json` in a private terminal, omitting `--config` if using the default file. This saves only the Slack destination and private token-file path. It does not run any Google or Jev setup or start/restart the worker. Reload the upgraded worker only when authorized; it reads the new destination from the same existing config at startup.
+**Already authorized Gmail, Pub/Sub, and Jev?** Use [the standalone `slack:setup` command](operations.md#slack-review-alerts), or run `npm run setup -- --slack-only --config /absolute/private/config.json` in a private terminal, omitting `--config` if using the default file. This saves only the Slack destination. It does not run any Google or Jev setup or start/restart the worker. Reload the upgraded worker only when authorized; it reads the destination from the existing config at startup.
 
 ## Resume and recovery
 

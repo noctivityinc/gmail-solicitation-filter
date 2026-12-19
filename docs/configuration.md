@@ -21,7 +21,7 @@ Run `node bin/gmail-filter.js setup` first. Use the path it prints, not a config
 - `model.keyEnv`: the **name** of the environment variable holding your own model key, not the key value.
 - `model.model`: Jev model identifier; defaults to `jev-latest`.
 - `model.keyFile`: optional private absolute path outside the repo to a mode-`0600` file containing only the Jev key. Takes precedence over `model.keyEnv`. Never store the key itself in config.
-- Optional `slack`: set `channelId` to the exact Slack review channel and `tokenFile` to the private absolute path of the bot token. Use [`--slack-only`](terminal-setup.md#slack-review-alerts) to add this to an existing installation without redoing Gmail or Jev. The config stores no token value.
+- Optional `slack.channelId`: the exact Slack review channel. By default, sending uses `hermes send` and the agent’s existing Slack profile from `HERMES_HOME`; the filter stores and reads no Slack token. An explicit legacy `slack.tokenFile` still selects standalone delivery. Use [Slack-only setup](operations.md#slack-review-alerts) without redoing Gmail or Jev.
 
 Runtime paths must be external absolute paths. Keep parent directories private, files mode `0600`, and state/config directories mode `0700`. The app has path/permission checks; do not weaken them to use a repository-contained file or symlink. Its local `doctor` checks are not a remote credential validation.
 

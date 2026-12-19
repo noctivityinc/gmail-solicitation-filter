@@ -2,7 +2,7 @@
 import {setupSlackOnly} from '../src/setup-slack.js';
 import {validateSlackConfig} from '../src/review-alerts.js';
 
-const help='npm run slack:setup -- --channel CHANNEL_ID --token-file ABSOLUTE_PRIVATE_PATH --send-test [--config ABSOLUTE_PRIVATE_CONFIG]';
+const help='npm run slack:setup -- --channel CHANNEL_ID --send-test [--config ABSOLUTE_PRIVATE_CONFIG]\nReuses the worker’s existing Hermes profile (HERMES_HOME). Optional standalone mode: --token-file ABSOLUTE_PRIVATE_PATH.';
 async function main(args){
  if(args.length===1&&['--help','-h'].includes(args[0])){console.log(help);return;}
  if(process.platform!=='linux'||Number(process.versions.node.split('.')[0])<22)throw Error('Slack setup requires Linux and Node.js 22 or later.');
@@ -16,8 +16,7 @@ async function main(args){
  }
  const {channelId,tokenFile}=validateSlackConfig({channelId:opts.get('--channel'),tokenFile:opts.get('--token-file')});
  if(!opts.has('--send-test'))throw Error('No test was sent. Obtain approval for the exact Slack channel before using --send-test.');
- const answers=[channelId,tokenFile];
- await setupSlackOnly({configFile:opts.get('--config'),expected:{channelId,tokenFile},io:{ask:async()=>answers.shift(),confirm:async()=>true,print:console.log,secret:async()=>{throw Error('Supply the private bot token file path.');}}});
+ await setupSlackOnly({configFile:opts.get('--config'),expected:{channelId,tokenFile},io:{ask:async()=>channelId,confirm:async()=>true,print:console.log}});
 }
 main(process.argv.slice(2)).catch(error=>{
  console.error(error.syscall||error.path||error instanceof SyntaxError?'Could not access the required private configuration. Check the path and permissions.':error.message);

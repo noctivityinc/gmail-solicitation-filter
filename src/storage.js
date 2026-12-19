@@ -43,7 +43,7 @@ export function loadConfig(file=defaultConfig()) {
  oauthConfig(c);
  if(!c||c.version!==1||typeof c.apply!=='boolean'||!c.model||!['none','jev','openai'].includes(c.model.provider)||typeof c.model.consent!=='boolean')throw Error('Invalid configuration');
  for(const k of ['tokenFile','oauthClientFile','stateDir','whitelistFile'])outsideRepo(c[k]);
- const slackToken=c.slack===undefined?[]:[validateSlackConfig(c.slack).tokenFile];
+ const slackToken=c.slack===undefined?[]:[validateSlackConfig(c.slack).tokenFile].filter(Boolean);
  if(slackToken.length&&outsideRepo(slackToken[0])!==path.resolve(slackToken[0]))throw Error('Slack tokenFile must not be a symlink.');
  const runtimePaths=[file,c.tokenFile,c.oauthClientFile,c.stateDir,c.whitelistFile,...(c.pubsub.keyFile?[c.pubsub.keyFile]:[]),...(c.model.keyFile?[c.model.keyFile]:[]),...slackToken].map(outsideRepo);
  if(new Set(runtimePaths).size!==runtimePaths.length)throw Error('Runtime paths must be distinct');
