@@ -22,9 +22,11 @@ Do not send the mailbox owner to the ngrok dashboard or block on ordinary
 metadata retention. Hold real sign-in only for unresolved secret-capture
 checks, not synthetic route tests.
 
+Check for an existing compatible Gmail grant for this installation before
+setting up a callback. Adding Pub/Sub alone does not require fresh Google consent.
 Use my own Google Cloud project, mode-matched OAuth client, mailbox authorization,
-and Pub/Sub subscriber identity. Choose local Desktop or remote Web HTTPS mode
-before client creation; see docs/web-oauth.md for ngrok/proxy and logging safeguards.
+and Pub/Sub subscriber identity. If a new grant is needed, choose local Desktop
+or remote Web HTTPS mode before client creation; see docs/web-oauth.md for safeguards.
 First discover and coordinate any existing
 Gmail watch/worker so you do not disrupt another integration. Keep credentials
 and runtime files outside the checkout. Ask me for private local file paths,
@@ -118,7 +120,7 @@ Follow [docs/google-setup.md](docs/google-setup.md):
 
 ```sh
 node bin/gmail-filter.js doctor
-node bin/gmail-filter.js authorize
+node bin/gmail-filter.js authorize  # Only if a new Gmail grant is needed.
 node bin/gmail-filter.js run --dry-run
 node bin/gmail-filter.js watch --dry-run
 ```

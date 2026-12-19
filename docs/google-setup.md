@@ -14,10 +14,12 @@ Enable the Gmail API and Cloud Pub/Sub API in the chosen project. Review Google'
 
 ## 2. Choose authorization mode, then configure Google Auth Platform
 
-**Choose before creating a client:**
+**Check whether this installation already has a usable Gmail grant.** If it has a private token file with a usable refresh token for the intended mailbox, issued to the configured OAuth client with exactly `gmail.modify`, reuse it. No new Google consent, callback, or ngrok route is needed just to add Pub/Sub. Run `doctor` for local checks, then confirm the mailbox and live access before starting a worker; `doctor` alone cannot prove the token is still valid or belongs to the intended mailbox. OAuth client JSON alone is not a grant. Pub/Sub subscriber credentials are separate and cannot authorize Gmail. Do not borrow another installation's grant or reuse a Desktop token with a different Web client.
+
+**If a new grant is needed, choose the mode before creating a client:**
 
 - **Local Desktop (default):** a Linux browser on the installation host, or an approved SSH loopback forward, can reach the ephemeral callback. Create a **Desktop app** client (`installed` JSON). Existing config with no `oauth` section stays Desktop.
-- **Remote HTTPS/ngrok:** if the user cannot SSH or reach host loopback, use optional **Web** mode. Follow [the complete Web HTTPS guide](web-oauth.md) first: choose an exact HTTPS `/prefix/callback`, add a prefix-only proxy through the existing local web server or a separate temporary endpoint, disable inspection/capture/logging, and create a **separate Web application** client (`web` JSON) in this same project. Desktop JSON cannot be reused or edited into a Web client. Never repoint an existing production tunnel.
+- **Remote HTTPS:** if the user cannot reach host loopback, use optional **Web** mode on an approved HTTPS route that passes the [secret-capture preflight](web-oauth.md#5-preflight-check-secret-capture-then-authorize). This can be an existing ngrok route or another trusted HTTPS endpoint. Use an exact HTTPS `/prefix/callback` and a separate **Web application** client (`web` JSON) in the chosen project. Desktop JSON cannot be edited into a Web client. If shared ngrok has Full Capture enabled, use Desktop loopback where reachable or a different approved HTTPS ingress with known settings. A second endpoint on the same ngrok account does not bypass account-wide Full Capture. Never repoint an existing production tunnel.
 
 Creating/downloading a client does not authorize a mailbox; the owner consents separately.
 
