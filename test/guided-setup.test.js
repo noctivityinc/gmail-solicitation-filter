@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {cloudShellHandoff, consoleAccessHandoff, setupPlan, provisionCloud, parseOptions} from '../src/guided-setup.js';
+import {cloudShellHandoff, consoleAccessHandoff, inspectGcloud, setupPlan, provisionCloud, parseOptions} from '../src/guided-setup.js';
 const project='example-project';
 const input={project,mailbox:'owner@example.com',config:'/private/config.json',topic:'gmail-solicitations',subscription:'gmail-solicitations-worker'};
 
@@ -53,6 +53,24 @@ test('access denial is not mistaken for missing resource',()=>{
  assert.ok(!calls.some(a=>a.includes('create')));
 });
 
+test('gcloud preflight distinguishes dependency, sign-in and project access',()=>{
+ assert.equal(inspectGcloud(input,()=>({ok:false,notInstalled:true})),'missing');
+ assert.equal(inspectGcloud(input,()=>({ok:false})),'unavailable');
+ for(const [accounts,allowed,expected] of [
+  [[],false,'not-signed-in'],
+  [[{account:'agent@example.com',status:'ACTIVE'}],false,'project-not-readable'],
+  [[{account:'agent@example.com',status:'ACTIVE'}],true,'project-readable'],
+ ]){
+  const result=inspectGcloud(input,args=>({version:{ok:true},auth:{ok:true,data:accounts},projects:{ok:allowed}}[args[0]]));
+  assert.equal(result,expected);
+ }
+ assert.equal(inspectGcloud({...input,provisioner:'user:agent@example.com'},args=>{
+  if(args[0]==='version')return {ok:true};
+  if(args[0]==='auth')return {ok:true,data:[{account:'agent@example.com',status:''}]};
+  assert.ok(args.includes('--account=agent@example.com'));return {ok:true};
+ }),'project-readable');
+});
+
 test('real setup CLI resumes without overwriting config or starting a worker',t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'guided-setup-'));
  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
@@ -61,6 +79,10 @@ test('real setup CLI resumes without overwriting config or starting a worker',t=
  const run=(...extra)=>spawnSync(process.execPath,[bin,'--config',file,'--project',project,'--mailbox',input.mailbox,...extra],{encoding:'utf8',env:{...process.env,PATH:dir},timeout:15000});
  const plan=run();assert.equal(plan.status,0,plan.stderr);
  assert.deepEqual(JSON.parse(plan.stdout).steps.map(x=>x.step),[1,2,3]);
+ assert.equal(JSON.parse(plan.stdout).steps[0].gcloudStatus,'missing');
+ const missing=run('--provision','--subscriber','user:worker@example.com');
+ assert.notEqual(missing.status,0);
+ assert.match(missing.stderr,/gcloud\) is not installed.*sdk\/docs\/install/);
  const saved=run('--use-existing');assert.equal(saved.status,0,saved.stderr);
  assert.equal(JSON.parse(saved.stdout).provisioned,false);
  const c=JSON.parse(fs.readFileSync(file));

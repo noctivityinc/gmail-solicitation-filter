@@ -4,7 +4,7 @@ import {PubSub} from '@google-cloud/pubsub';
 import {authorize,credentials,gmailClient,validateScopes} from '../src/auth.js';
 import {atomicJSON,loadConfig,lock,outsideRepo,privateFile,readJSON,setup} from '../src/storage.js';
 import {requireJev,verifyJev} from '../src/model.js';
-import {cloudShellHandoff,consoleAccessHandoff,gcloud,gmailAuthorizationRoute,parseOptions,provisionCloud,setupPlan} from '../src/guided-setup.js';
+import {cloudShellHandoff,consoleAccessHandoff,gmailAuthorizationRoute,inspectGcloud,parseOptions,provisionCloud,setupPlan} from '../src/guided-setup.js';
 
 async function main(args){
  if(args.includes('--help')||args.includes('-h')){
@@ -18,8 +18,8 @@ async function main(args){
  try{client=credentials(config);}catch{}
  try{privateFile(config.tokenFile);const t=readJSON(config.tokenFile);validateScopes(t?.scope);token=typeof t.refresh_token==='string'&&!!t.refresh_token;}catch{}
  if(client&&client.project_id!==o.project)throw Error('The selected Google project does not match the configured Gmail OAuth client');
- const plan=setupPlan(o,{...config.pubsub,oauthMode:config.oauth?.mode,client:!!client,token,
-  cloudAccess:o.action==='plan'&&gcloud(['projects','describe',o.project,`--project=${o.project}`]).ok});
+ const gcloudStatus=['plan','provision'].includes(o.action)?inspectGcloud(o):undefined;
+ const plan=setupPlan(o,{...config.pubsub,oauthMode:config.oauth?.mode,client:!!client,token,gcloudStatus});
  const out=value=>console.log(JSON.stringify(value,null,2));
  if(o.action==='cloud-access'){
   console.log(consoleAccessHandoff(o));
@@ -36,6 +36,7 @@ async function main(args){
   out({...plan,local:{oauthMode:config.oauth?.mode||'desktop',oauthClientReady:!!client,tokenFilePresentAndCompatible:token,oauthClientFile:config.oauthClientFile,jevRequired:true,jevConfigured,jevScoringVerified:false,applyDisabled:!config.apply,pubsubConfigured:!!(config.pubsub.topic&&config.pubsub.subscription)}});return;
  }
  if(o.action==='provision'||o.action==='use-existing'){
+  if(o.action==='provision'&&['missing','unavailable','auth-check-failed','not-signed-in'].includes(gcloudStatus))throw Error([plan.steps[0].next,gcloudStatus==='missing'?plan.steps[0].links.installGcloud:''].filter(Boolean).join(' '));
   const release=lock(o.config+'.guided');
   try{
    const target=o.action==='provision'?provisionCloud(o):{topic:plan.topic,subscription:plan.subscription};

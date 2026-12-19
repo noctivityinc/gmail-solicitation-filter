@@ -36,6 +36,24 @@ export function parseOptions(args) {
 }
 
 function names(o){return {topic:`projects/${o.project}/topics/${o.topic}`,subscription:`projects/${o.project}/subscriptions/${o.subscription}`};}
+export const GCLOUD_INSTALL_URL='https://docs.cloud.google.com/sdk/docs/install';
+export function inspectGcloud(o,run=gcloud){
+ const version=run(['version']);
+ if(!version.ok)return version.notInstalled?'missing':'unavailable';
+ const accounts=run(['auth','list']);
+ if(!accounts.ok)return 'auth-check-failed';
+ const requested=o.provisioner?.split(':')[1];
+ if(!Array.isArray(accounts.data)||!accounts.data.some(a=>requested?a.account===requested:a.status==='ACTIVE'))return 'not-signed-in';
+ const project=run(['projects','describe',o.project,`--project=${o.project}`,...(requested?[`--account=${requested}`]:[])]);
+ return project.ok?'project-readable':'project-not-readable';
+}
+function cloudNext(status){
+ if(status.gcloudStatus==='missing')return 'Google Cloud CLI (gcloud) is not installed on the worker host. Install it there from the official SDK link and rerun setup. Do not request a project access grant to fix a missing dependency.';
+ if(status.gcloudStatus==='unavailable'||status.gcloudStatus==='auth-check-failed')return 'gcloud did not pass its local preflight. Repair the installation or CLI configuration on the worker host, then rerun setup.';
+ if(status.gcloudStatus==='not-signed-in')return 'gcloud is installed but the selected provisioning identity is not signed in. Use an already authenticated identity, or complete an approved Google Cloud sign-in before requesting project access.';
+ if(status.gcloudStatus==='project-readable'||status.cloudAccess)return 'Project is readable with local gcloud. After approval, provision with the existing narrow subscriber identity. Read access does not prove write access.';
+ return 'No local Cloud access confirmed. Run cloudAccessCommand with an existing agent-controlled provisioning identity and send its Console links and click-by-click instructions to the project administrator. If no such identity exists, use approved shared browser sign-in or state the exact blocker; do not invent an identity or start an SSH/code relay.';
+}
 export function gmailAuthorizationRoute(o, status={}){
  if(status.client&&status.token)return {ready:false,next:'Reuse the existing compatible grant if live verification confirms the intended mailbox. Do not generate another sign-in link.'};
  const web=status.oauthMode==='web';
@@ -96,11 +114,11 @@ export function setupPlan(o,status={}) {
  const params=['--project',o.project,'--mailbox',o.mailbox,'--config',o.config,'--topic',o.topic,'--subscription',o.subscription,'--browser',o.browser||'remote'].map(quote).join(' ');
  const command=`npm run setup:guided -- ${params}`;
  const base='https://console.cloud.google.com', query=`?project=${o.project}`;
- const cloudLinks=consoleLinks(o.project);
+ const cloudLinks={...consoleLinks(o.project),installGcloud:GCLOUD_INSTALL_URL};
  const gmail=gmailAuthorizationRoute(o,status);
  const accountArg=o.provisioner?` --provisioner ${quote(o.provisioner)}`:'';
  return {project:o.project,mailbox:o.mailbox,config:o.config, ...target,steps:[
-  {step:1,title:'Google Cloud setup',next:status.cloudAccess?'Project is readable with local gcloud. After approval, provision with the existing narrow subscriber identity. Read access does not prove write access.':'No local Cloud access confirmed. Run cloudAccessCommand with an existing agent-controlled provisioning identity and send its Console links and click-by-click instructions to the project administrator. If no such identity exists, use approved shared browser sign-in or state the exact blocker; do not invent an identity or start an SSH/code relay.',links:cloudLinks,command:`${command} --provision --subscriber ${quote(o.subscriber||'<type:email>')}${accountArg}`,cloudAccessCommand:`${command} --cloud-access --provisioner ${quote(o.provisioner||'<type:email>')}${o.subscriber?` --subscriber ${quote(o.subscriber)}`:''}`,afterConsoleGrantCommand:`${command} --provision --apis-enabled --subscriber ${quote(o.subscriber||'<type:email>')}${accountArg}`,cloudShellCommand:`${command} --cloud-shell --subscriber ${quote(o.subscriber||'<type:email>')}`,useExistingCommand:`${command} --use-existing`},
+  {step:1,title:'Google Cloud setup',next:cloudNext(status),gcloudStatus:status.gcloudStatus||'not-checked',links:cloudLinks,command:`${command} --provision --subscriber ${quote(o.subscriber||'<type:email>')}${accountArg}`,cloudAccessCommand:`${command} --cloud-access --provisioner ${quote(o.provisioner||'<type:email>')}${o.subscriber?` --subscriber ${quote(o.subscriber)}`:''}`,afterConsoleGrantCommand:`${command} --provision --apis-enabled --subscriber ${quote(o.subscriber||'<type:email>')}${accountArg}`,cloudShellCommand:`${command} --cloud-shell --subscriber ${quote(o.subscriber||'<type:email>')}`,useExistingCommand:`${command} --use-existing`},
   {step:2,title:'Gmail sign-in',next:gmail.next,browser:o.browser||'remote',links:{oauthClients:`${base}/auth/clients${query}`,webSetup:'https://github.com/noctivityinc/gmail-solicitation-filter/blob/main/docs/web-oauth.md'},...(gmail.ready?{command:`${command} --authorize`}:{})},
   {step:3,title:'Connect Jev, verify, then dry-run',next:'Jev is required. Find an authorized TypeSafe/Jev key in the installation’s secret store. If missing, ask for it through an approved private credential intake, not chat. Jev receives sender, subject and limited body text of messages that reach model scoring; no attachments are sent. After approval, use --enable-jev to verify scoring on fictional data and save activation. Then --verify checks Jev, Gmail identity and Pub/Sub. Only then use the approved dry-run commands. Setup never starts filtering.',jevCommand:`${command} --enable-jev`,jevPrivateFileCommand:`${command} --enable-jev --jev-key-file '/absolute/private/jev-api-key'`,command:`${command} --verify`,baselineCommand:`node bin/gmail-filter.js run --dry-run --config ${quote(o.config)}`,watchCommand:`node bin/gmail-filter.js watch --dry-run --config ${quote(o.config)}`}
  ]};
@@ -109,7 +127,7 @@ export function setupPlan(o,status={}) {
 // No shell or inherited output. Cloud responses and SDK errors are never emitted.
 export function gcloud(args){
  const result=spawnSync('gcloud',[...args,'--quiet','--format=json'],{encoding:'utf8',timeout:90000,maxBuffer:1024*1024,env:{...process.env,CLOUDSDK_CORE_DISABLE_PROMPTS:'1'}});
- if(result.status!==0||result.error)return {ok:false,missing:/\bNOT_FOUND\b|(?:Resource not found|was not found)\b/i.test(result.stderr||'')&&!/PERMISSION_DENIED|403|unauthorized|do not have permission/i.test(result.stderr||'')};
+ if(result.status!==0||result.error)return {ok:false,notInstalled:result.error?.code==='ENOENT',missing:/\bNOT_FOUND\b|(?:Resource not found|was not found)\b/i.test(result.stderr||'')&&!/PERMISSION_DENIED|403|unauthorized|do not have permission/i.test(result.stderr||'')};
  try{return {ok:true,data:JSON.parse(result.stdout||'null')};}catch{return {ok:false};}
 }
 export function provisionCloud(o,run=gcloud){

@@ -17,6 +17,8 @@ npm run setup:guided -- --project PROJECT_ID --mailbox owner@example.com
 
 The command creates missing private local config and prints the next commands and links as a numbered plan. Rerun it to resume. For a non-default private config or existing topic/subscription IDs, pass `--config`, `--topic`, and `--subscription` consistently. Do not pass the sample values literally.
 
+For provisioning from the VM, **Google Cloud CLI (`gcloud`) is a setup dependency**. Step 1 checks that it runs, that a provisioning identity is signed in, and whether the selected project is readable. If it is missing, install the [official Google Cloud CLI](https://docs.cloud.google.com/sdk/docs/install) on the VM and rerun. The script does not silently install system software. The Gmail worker does not need `gcloud` if Cloud resources and runtime credentials are already configured.
+
 **The mailbox owner's job: confirm the mailbox, approve any needed Google Cloud changes, and open a private Google sign-in link if a new grant is needed.** The agent owns the setup and verification. Do not make the mailbox owner relay questions between agents or run commands you can run yourself.
 
 1. **Check what's already set up.** Inspect the current checkout, private config, authorized Google integration, and any existing Gmail watch. If this installation has a usable grant for this mailbox and the matching client, reuse it. Don't redo consent or set up ngrok just to add Pub/Sub. Resume from the first missing step; don't ask the user to recreate resources or supply credentials you already have authorized access to.
