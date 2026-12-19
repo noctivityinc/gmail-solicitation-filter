@@ -1,0 +1,7 @@
+From: Customer <customer@example.com>
+To: Owner <owner@example.com>
+Message-ID: <synthetic-customer@example.com>
+Subject: Help with my order
+Content-Type: text/plain; charset=utf-8
+
+I ordered an item last week and need help with my order. Can you check the delivery?

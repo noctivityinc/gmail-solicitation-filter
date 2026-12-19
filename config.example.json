@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "apply": false,
+  "oauthClientFile": "/absolute/path/outside/repo/oauth-client.json",
+  "tokenFile": "/absolute/path/outside/repo/token.json",
+  "stateDir": "/absolute/path/outside/repo/state",
+  "whitelistFile": "/absolute/path/outside/repo/whitelist.json",
+  "reconcileSeconds": 60,
+  "pubsub": {"topic": "", "subscription": "", "keyFile": ""},
+  "model": {"provider": "none", "consent": false, "keyEnv": "JEV_API_KEY", "model": "jev-latest"}
+}

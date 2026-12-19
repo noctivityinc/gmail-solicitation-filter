@@ -1,0 +1,12 @@
+{
+  "name": "gmail-solicitation-filter",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Consent-first Gmail solicitation filtering with safe dry runs",
+  "license": "MIT",
+  "type": "module",
+  "engines": {"node": ">=22"},
+  "bin": {"gmail-solicitation-filter": "bin/gmail-filter.js"},
+  "scripts": {"test": "node --test", "start": "node bin/gmail-filter.js", "check": "node --check bin/gmail-filter.js"},
+  "dependencies": {"@google-cloud/pubsub": "^5.0.0", "googleapis": "^171.0.0", "mailparser": "^3.9.0"}
+}
