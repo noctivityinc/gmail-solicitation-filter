@@ -8,7 +8,7 @@ const validSubscriber=/^(?:user|serviceAccount):[a-zA-Z0-9._+%-]+@[a-zA-Z0-9.-]+
 const quote=s=>`'${s.replaceAll("'", "'\\''")}'`;
 
 export function parseOptions(args) {
- const o={config:defaultConfig(),topic:'gmail-solicitations',subscription:'gmail-solicitations-worker',action:'plan'};
+ const o={config:defaultConfig(),topic:'gmail-solicitations',subscription:'gmail-solicitations-worker',browser:'remote',action:'plan'};
  const seen=new Set();
  for(let i=0;i<args.length;i++){
   const flag=args[i];
@@ -19,7 +19,7 @@ export function parseOptions(args) {
    if(o.action!=='plan')throw Error('Choose one setup action per run');
    o.action=flag.slice(2);continue;
   }
-  if(!['--config','--project','--mailbox','--topic','--subscription','--subscriber','--provisioner'].includes(flag))throw Error('Unknown setup option');
+  if(!['--config','--project','--mailbox','--topic','--subscription','--subscriber','--provisioner','--browser'].includes(flag))throw Error('Unknown setup option');
   const value=args[++i];
   if(!value||value.startsWith('--'))throw Error(`Missing value for ${flag}`);
   o[flag.slice(2)]=value;
@@ -27,6 +27,7 @@ export function parseOptions(args) {
  if(!validProject.test(o.project||''))throw Error('Supply a valid Google Cloud --project ID');
  if(!validEmail.test(o.mailbox||'')||o.mailbox.length>254)throw Error('Supply the intended Gmail --mailbox address');
  if(!validResource.test(o.topic)||!validResource.test(o.subscription))throw Error('Invalid topic or subscription ID');
+ if(!['remote','local','ssh'].includes(o.browser))throw Error('--browser must be remote, local, or ssh');
  if((o.subscriber||['provision','cloud-shell'].includes(o.action))&&!validSubscriber.test(o.subscriber||''))throw Error('Supply the existing --subscriber as user:EMAIL or serviceAccount:EMAIL');
  if((o.provisioner||o.action==='cloud-access')&&!validSubscriber.test(o.provisioner||''))throw Error('Supply the existing agent-controlled --provisioner as user:EMAIL or serviceAccount:EMAIL');
  if(o.apisEnabled&&o.action!=='provision')throw Error('--apis-enabled is for --provision only');
@@ -34,6 +35,13 @@ export function parseOptions(args) {
 }
 
 function names(o){return {topic:`projects/${o.project}/topics/${o.topic}`,subscription:`projects/${o.project}/subscriptions/${o.subscription}`};}
+export function gmailAuthorizationRoute(o, status={}){
+ if(status.client&&status.token)return {ready:false,next:'Reuse the existing compatible grant if live verification confirms the intended mailbox. Do not generate another sign-in link.'};
+ const web=status.oauthMode==='web';
+ if(!web&&(o.browser||'remote')==='remote')return {ready:false,next:'Browser-only remote setup requires Web OAuth. A Desktop client can be present but cannot be used for a click-only link on another computer. Prepare an approved HTTPS callback; open the OAuth Clients console link and create a Web application client with that exact redirect. Configure Web mode using docs/web-oauth.md. Do not start the Desktop listener or hand the user an SSH command.'};
+ if(!status.client)return {ready:false,next:`Prepare the matching ${web?'Web application':'Desktop app'} OAuth client first. Do not start the authorization timer yet.`};
+ return {ready:true,next:web?'Verify the approved HTTPS route before starting the timer. Then run --authorize in a private terminal and give only its generated HTTPS start link to the mailbox owner.':'Confirm '+(o.browser==='ssh'?'the user opted in to SSH and loopback forwarding is ready':'the user’s browser runs on the installation host')+'. Then run --authorize in a private terminal.'};
+}
 export function consoleLinks(project){
  if(!validProject.test(project))throw Error('Invalid Google Cloud project ID');
  const base='https://console.cloud.google.com', query=`?project=${project}`;
@@ -84,14 +92,15 @@ export function cloudShellHandoff(o){
 export function setupPlan(o,status={}) {
  const target=names(o);
  for(const field of ['topic','subscription'])if(status[field]&&status[field]!==target[field])throw Error(`Configured ${field} differs from the target project/resource; use its IDs or a separate config`);
- const params=['--project',o.project,'--mailbox',o.mailbox,'--config',o.config,'--topic',o.topic,'--subscription',o.subscription].map(quote).join(' ');
+ const params=['--project',o.project,'--mailbox',o.mailbox,'--config',o.config,'--topic',o.topic,'--subscription',o.subscription,'--browser',o.browser||'remote'].map(quote).join(' ');
  const command=`npm run setup:guided -- ${params}`;
  const base='https://console.cloud.google.com', query=`?project=${o.project}`;
  const cloudLinks=consoleLinks(o.project);
+ const gmail=gmailAuthorizationRoute(o,status);
  const accountArg=o.provisioner?` --provisioner ${quote(o.provisioner)}`:'';
  return {project:o.project,mailbox:o.mailbox,config:o.config, ...target,steps:[
   {step:1,title:'Google Cloud setup',next:status.cloudAccess?'Project is readable with local gcloud. After approval, provision with the existing narrow subscriber identity. Read access does not prove write access.':'No local Cloud access confirmed. Run cloudAccessCommand with an existing agent-controlled provisioning identity and send its Console links and click-by-click instructions to the project administrator. If no such identity exists, use approved shared browser sign-in or state the exact blocker; do not invent an identity or start an SSH/code relay.',links:cloudLinks,command:`${command} --provision --subscriber ${quote(o.subscriber||'<type:email>')}${accountArg}`,cloudAccessCommand:`${command} --cloud-access --provisioner ${quote(o.provisioner||'<type:email>')}${o.subscriber?` --subscriber ${quote(o.subscriber)}`:''}`,afterConsoleGrantCommand:`${command} --provision --apis-enabled --subscriber ${quote(o.subscriber||'<type:email>')}${accountArg}`,cloudShellCommand:`${command} --cloud-shell --subscriber ${quote(o.subscriber||'<type:email>')}`,useExistingCommand:`${command} --use-existing`},
-  {step:2,title:'Gmail sign-in',next:status.client&&status.token?'Reuse the existing compatible grant if live verification confirms the intended mailbox. Do not generate another sign-in link.':!status.client?`Prepare a matching ${status.oauthMode==='web'?'Web application OAuth client and approved HTTPS callback':'Desktop app OAuth client and reachable loopback browser'} first. Then run the authorize command in a private terminal and provide only its generated sign-in/start link to the mailbox owner.`:'Confirm the configured callback is reachable. Then run the authorize command in a private terminal and provide only its generated link to the mailbox owner.',links:{oauthClients:`${base}/auth/clients${query}`},command:`${command} --authorize`},
+  {step:2,title:'Gmail sign-in',next:gmail.next,browser:o.browser||'remote',links:{oauthClients:`${base}/auth/clients${query}`,webSetup:'https://github.com/noctivityinc/gmail-solicitation-filter/blob/main/docs/web-oauth.md'},...(gmail.ready?{command:`${command} --authorize`}:{})},
   {step:3,title:'Verify, then dry-run',next:'Verify the live mailbox identity and subscriber permission. After approval and watch-owner coordination, run an explicit dry-run with models disabled. Setup never starts a watch or worker.',command:`${command} --verify`,baselineCommand:`node bin/gmail-filter.js run --dry-run --config ${quote(o.config)}`,watchCommand:`node bin/gmail-filter.js watch --dry-run --config ${quote(o.config)}`}
  ]};
 }

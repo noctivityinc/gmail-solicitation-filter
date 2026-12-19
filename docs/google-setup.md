@@ -34,6 +34,8 @@ Do not use a headless `gcloud` SSH/tmux or verification-code handoff as the brow
 
 **If a new grant is needed, choose the mode before creating a client:**
 
+For `setup:guided`, the default is `--browser remote`: prepare Web OAuth for a user on another machine who wants only a link. In that mode a Desktop client, even one already downloaded, cannot launch authorization. Use `--browser local` only for a browser on the worker host or `--browser ssh` only after explicit user opt-in. Existing compatible grants do not need to be replaced just because the user's browser is remote.
+
 - **Local Desktop (default):** a Linux browser on the installation host, or an approved SSH loopback forward, can reach the ephemeral callback. Create a **Desktop app** client (`installed` JSON). Existing config with no `oauth` section stays Desktop.
 - **Remote HTTPS:** if the user cannot reach host loopback, use optional **Web** mode on an approved HTTPS route that passes the [secret-capture preflight](web-oauth.md#5-preflight-check-secret-capture-then-authorize). This can be an existing ngrok route or another trusted HTTPS endpoint. Use an exact HTTPS `/prefix/callback` and a separate **Web application** client (`web` JSON) in the chosen project. Desktop JSON cannot be edited into a Web client. If shared ngrok has Full Capture enabled, use Desktop loopback where reachable or a different approved HTTPS ingress with known settings. A second endpoint on the same ngrok account does not bypass account-wide Full Capture. Never repoint an existing production tunnel.
 

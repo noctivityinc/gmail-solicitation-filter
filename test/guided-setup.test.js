@@ -68,6 +68,16 @@ test('real setup CLI resumes without overwriting config or starting a worker',t=
  assert.equal(c.apply,false);assert.equal(c.model.provider,'none');
  assert.deepEqual(fs.readdirSync(c.stateDir),[]);
  assert.equal(fs.existsSync(c.tokenFile),false);
+ fs.writeFileSync(c.oauthClientFile,JSON.stringify({installed:{project_id:project,client_id:'synthetic.apps.googleusercontent.com',client_secret:'synthetic',auth_uri:'https://accounts.google.com/o/oauth2/auth',token_uri:'https://oauth2.googleapis.com/token'}}),{mode:0o600});
+ const remote=JSON.parse(run().stdout);
+ assert.equal(remote.local.oauthClientReady,true);
+ assert.equal(remote.steps[1].command,undefined);
+ const blocked=run('--authorize');
+ assert.notEqual(blocked.status,0);
+ assert.match(blocked.stderr,/Browser-only remote setup requires Web OAuth/);
+ assert.equal(blocked.stdout,'');
+ assert.match(JSON.parse(run('--browser','local').stdout).steps[1].command,/--authorize/);
+ assert.equal(fs.existsSync(c.tokenFile),false);
  assert.notEqual(run('--verify').status,0);
  assert.notEqual(run('--topic','other-topic','--use-existing').status,0);
  assert.equal(JSON.parse(fs.readFileSync(file)).pubsub.topic,c.pubsub.topic);
@@ -108,4 +118,15 @@ test('Console handoff generates project links and resumes with the named account
  const calls=[];
  provisionCloud(o,args=>{calls.push(args);return {ok:true,data:args.includes('describe')?{topic:`projects/${project}/topics/${input.topic}`}:{bindings:[]}};});
  assert.ok(calls.every(args=>args.includes('--account=agent@example.com')&&args[0]==='pubsub'));
+});
+
+test('remote browser is the default; Web and explicit Desktop opt-ins are the only fresh link paths',()=>{
+ const base=parseOptions(['--project',project,'--mailbox',input.mailbox]);
+ assert.equal(base.browser,'remote');
+ assert.equal(setupPlan(base,{oauthMode:'desktop',client:true}).steps[1].command,undefined);
+ assert.match(setupPlan(base,{oauthMode:'web',client:true}).steps[1].command,/--authorize/);
+ for(const browser of ['local','ssh']){
+  assert.match(setupPlan({...base,browser},{oauthMode:'desktop',client:true}).steps[1].command,new RegExp(browser));
+ }
+ assert.equal(setupPlan(base,{oauthMode:'desktop',client:true,token:true}).steps[1].command,undefined);
 });

@@ -3,11 +3,11 @@ import fs from 'node:fs';
 import {PubSub} from '@google-cloud/pubsub';
 import {authorize,credentials,gmailClient,validateScopes} from '../src/auth.js';
 import {atomicJSON,loadConfig,lock,privateFile,readJSON,setup} from '../src/storage.js';
-import {cloudShellHandoff,consoleAccessHandoff,gcloud,parseOptions,provisionCloud,setupPlan} from '../src/guided-setup.js';
+import {cloudShellHandoff,consoleAccessHandoff,gcloud,gmailAuthorizationRoute,parseOptions,provisionCloud,setupPlan} from '../src/guided-setup.js';
 
 async function main(args){
  if(args.includes('--help')||args.includes('-h')){
-  console.log('npm run setup:guided -- --project PROJECT_ID --mailbox EMAIL [--config ABSOLUTE_PATH] [--topic ID] [--subscription ID]\nActions (one per run): --cloud-access --provisioner user:EMAIL|serviceAccount:EMAIL (generate Console handoff); --provision --subscriber user:EMAIL|serviceAccount:EMAIL (add --apis-enabled if the admin already enabled both APIs); --cloud-shell --subscriber TYPE:EMAIL (optional); --use-existing; --authorize; --verify. No action: create missing local config and show the three-step plan.');return;
+  console.log('npm run setup:guided -- --project PROJECT_ID --mailbox EMAIL [--config ABSOLUTE_PATH] [--topic ID] [--subscription ID] [--browser remote|local|ssh]\nDefault browser: remote (click-only Web OAuth). Choose local only for a browser on the installation host, or ssh only if the user explicitly opts in to forwarding.\nActions (one per run): --cloud-access --provisioner user:EMAIL|serviceAccount:EMAIL (generate Console handoff); --provision --subscriber user:EMAIL|serviceAccount:EMAIL (add --apis-enabled if the admin already enabled both APIs); --cloud-shell --subscriber TYPE:EMAIL (optional); --use-existing; --authorize; --verify. No action: create missing local config and show the three-step plan.');return;
  }
  if(process.platform!=='linux')throw Error('This release supports Linux only');
  const o=parseOptions(args);
@@ -44,8 +44,9 @@ async function main(args){
   return;
  }
  if(o.action==='authorize'){
-  if(!client)throw Error('Prepare the mode-matched Google OAuth client before starting Gmail sign-in');
   if(token)throw Error('A compatible token file exists. Verify it first; use the documented reauthorization procedure if replacement is necessary.');
+  const route=gmailAuthorizationRoute(o,{client:!!client,oauthMode:config.oauth?.mode});
+  if(!route.ready)throw Error(route.next);
   if(!process.stdout.isTTY)throw Error('Run --authorize in a private interactive terminal, not captured output');
   out(await authorize(config,link=>console.log(link),{expectedEmail:o.mailbox}));return;
  }
