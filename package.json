@@ -7,6 +7,6 @@
   "type": "module",
   "engines": {"node": ">=22"},
   "bin": {"gmail-solicitation-filter": "bin/gmail-filter.js"},
-  "scripts": {"test": "node --test", "start": "node bin/gmail-filter.js", "setup:guided": "node bin/guided-setup.js", "slack:setup": "node bin/setup-slack.js", "check": "for file in src/*.js bin/*.js test/*.js; do node --check \"$file\" || exit; done"},
+  "scripts": {"test": "node --test", "start": "node bin/gmail-filter.js", "setup": "node bin/setup.js", "setup:guided": "node bin/guided-setup.js", "slack:setup": "node bin/setup-slack.js", "check": "for file in src/*.js bin/*.js test/*.js; do node --check \"$file\" || exit; done"},
   "dependencies": {"@google-cloud/pubsub": "^5.0.0", "googleapis": "^171.0.0", "mailparser": "^3.9.0"}
 }

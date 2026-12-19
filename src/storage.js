@@ -16,24 +16,30 @@ export function outsideRepo(file) {
  if(real===ROOT||real.startsWith(ROOT+path.sep))throw Error('Runtime paths must be outside the repository');
  return real;
 }
-export function atomicJSON(file,value) {
+export function atomicData(file,data,{noReplace=false}={}) {
  fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
- const tmp=`${file}.${randomUUID()}.tmp`; let fd;
- try {fd=fs.openSync(tmp,'wx',0o600);fs.writeFileSync(fd,JSON.stringify(value,null,2)+'\n');fs.fsyncSync(fd);fs.closeSync(fd);fd=undefined;fs.renameSync(tmp,file);
+ const tmp=`${file}.${randomUUID()}.tmp`; let fd,owned=false;
+ try {fd=fs.openSync(tmp,'wx',0o600);owned=true;fs.writeFileSync(fd,data);fs.fsyncSync(fd);fs.closeSync(fd);fd=undefined;
+ // link() publishes the complete file in one step and fails if ANY target exists.
+ if(noReplace){fs.linkSync(tmp,file);fs.unlinkSync(tmp);}else fs.renameSync(tmp,file);
+ owned=false;
  const dir=fs.openSync(path.dirname(file),'r');try{fs.fsyncSync(dir);}finally{fs.closeSync(dir);}}
- finally{if(fd!==undefined)fs.closeSync(fd);if(fs.existsSync(tmp))fs.unlinkSync(tmp);}
+ finally{if(fd!==undefined)fs.closeSync(fd);if(owned)fs.unlinkSync(tmp);}
 }
-export function readJSON(file,missing=null){try{return JSON.parse(fs.readFileSync(file,'utf8'));}catch(e){if(e.code==='ENOENT')return missing;throw e;}}
-export function privateFile(file) {const s=fs.lstatSync(file);if(!s.isFile()||s.isSymbolicLink()||(s.mode&0o077))throw Error('Sensitive file must be a regular non-symlink file with mode 600');}
+export function atomicJSON(file,value,options) {atomicData(file,JSON.stringify(value,null,2)+'\n',options);}
+export function readJSON(file,missing=null){try{return JSON.parse(fs.readFileSync(file,'utf8'));}catch(e){if(e.code==='ENOENT')return missing;throw Error(e instanceof SyntaxError?'Invalid JSON in private file.':'Cannot read private JSON file.');}}
+export function privateFile(file) {let s;try{s=fs.lstatSync(file);}catch{throw Error('Cannot open required private file.');}if(!s.isFile()||s.isSymbolicLink()||(s.mode&0o077))throw Error('Sensitive file must be a regular non-symlink file with mode 600');}
 export function normalizeDomain(domain){if(typeof domain!=='string'||domain.length>253||!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(domain))throw Error('Use an exact DNS domain without URL, wildcard or address');return domain.toLowerCase();}
 export function loadDomains(file){privateFile(file);const c=readJSON(file);if(!c||!Array.isArray(c.domains))throw Error('Invalid whitelist');return [...new Set(c.domains.map(normalizeDomain))].sort();}
 export function lock(file){const fd=fs.openSync(file+'.lock','wx',0o600);return ()=>{fs.closeSync(fd);fs.unlinkSync(file+'.lock');};}
+export const validMailbox=value=>typeof value==='string'&&value.length<=254&&/^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(value);
 export function updateDomains(file,action,domain){if(!['add','remove'].includes(action))throw Error('Invalid whitelist action');domain=normalizeDomain(domain);const release=lock(file);try{const domains=loadDomains(file).filter(x=>x!==domain);if(action==='add')domains.push(domain);atomicJSON(file,{domains:domains.sort()});return loadDomains(file);}finally{release();}}
 export function loadConfig(file=defaultConfig()) {
  outsideRepo(file);privateFile(file);const c=readJSON(file);
  const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
  const keys=(x,allowed)=>Object.keys(x).every(k=>allowed.includes(k));
- if(!object(c)||!keys(c,['version','apply','oauth','oauthClientFile','tokenFile','stateDir','whitelistFile','reconcileSeconds','pubsub','model','slack'])||!object(c.model)||!keys(c.model,['provider','consent','keyEnv','model','keyFile'])||!object(c.pubsub)||!keys(c.pubsub,['topic','subscription','keyFile'])||['topic','subscription','keyFile'].some(k=>typeof c.pubsub[k]!=='string')||typeof c.model.model!=='string'||!c.model.model||(c.model.keyFile!==undefined&&typeof c.model.keyFile!=='string'))throw Error('Invalid configuration shape or unknown field');
+ if(!object(c)||!keys(c,['version','apply','oauth','oauthClientFile','tokenFile','expectedMailbox','stateDir','whitelistFile','reconcileSeconds','pubsub','model','slack'])||!object(c.model)||!keys(c.model,['provider','consent','keyEnv','model','keyFile'])||!object(c.pubsub)||!keys(c.pubsub,['topic','subscription','keyFile'])||['topic','subscription','keyFile'].some(k=>typeof c.pubsub[k]!=='string')||typeof c.model.model!=='string'||!c.model.model||(c.model.keyFile!==undefined&&typeof c.model.keyFile!=='string'))throw Error('Invalid configuration shape or unknown field');
+ if(c.expectedMailbox!==undefined&&!validMailbox(c.expectedMailbox))throw Error('Invalid expected Gmail mailbox');
  oauthConfig(c);
  if(!c||c.version!==1||typeof c.apply!=='boolean'||!c.model||!['none','jev','openai'].includes(c.model.provider)||typeof c.model.consent!=='boolean')throw Error('Invalid configuration');
  for(const k of ['tokenFile','oauthClientFile','stateDir','whitelistFile'])outsideRepo(c[k]);

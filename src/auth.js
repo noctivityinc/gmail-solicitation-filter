@@ -3,6 +3,7 @@ import {randomBytes} from 'node:crypto';
 import {google} from 'googleapis';
 import fs from 'node:fs';
 import path from 'node:path';
+import {isDeepStrictEqual} from 'node:util';
 import {readJSON,privateFile,atomicJSON,outsideRepo,lock} from './storage.js';
 import {oauthConfig} from './oauth-config.js';
 import {webCallbackServer} from './web-auth.js';
@@ -47,6 +48,10 @@ export function credentials(config) {
 
 class AuthorizationTimeout extends Error {}
 class MailboxMismatch extends Error {}
+class TokenAlreadyExists extends Error {}
+function assertFreshToken(file,required){
+ if(required&&fs.lstatSync(file,{throwIfNoEntry:false}))throw new TokenAlreadyExists('Installer will not replace an existing Gmail token.');
+}
 async function beforeDeadline(operation,deadline) {
  let timer;
  try {
@@ -56,10 +61,81 @@ async function beforeDeadline(operation,deadline) {
  } finally {clearTimeout(timer);}
 }
 
+function savedGrant(config,{
+ createAuth=(...args)=>new google.auth.OAuth2(...args),
+ createGmail=auth=>google.gmail({version:'v1',auth}), timeoutMs=15000,
+}={}){
+ const c=credentials(config);
+ const file=outsideRepo(config.tokenFile);privateFile(config.tokenFile);
+ let saved=readJSON(file);
+ const {refresh_token}=saved||{};
+ if(typeof refresh_token!=='string'||!refresh_token)throw Error('Saved Gmail grant has no refresh token.');
+ function client(){
+  const auth=createAuth(c.client_id,c.client_secret);
+  auth.transporter.defaults={...auth.transporter.defaults,timeout:timeoutMs,maxRedirects:0};
+  return auth;
+ }
+ async function renew(auth,deadline){
+  auth.setCredentials({refresh_token});
+  let renewed;
+  try {
+   ({credentials:renewed}=await beforeDeadline(()=>auth.refreshAccessToken(),deadline));
+   if(typeof renewed?.access_token!=='string'||!renewed.access_token)throw Error();
+  }catch{throw Error('Could not renew saved Gmail grant with the configured client.');}
+  let scope=renewed.scope;
+  if(scope===undefined){
+   try {
+    const info=await beforeDeadline(()=>auth.getTokenInfo(renewed.access_token),deadline);
+    scope=Array.isArray(info.scopes)?info.scopes.join(' '):undefined;
+   }catch{throw Error('Could not verify the renewed Gmail grant scopes.');}
+  }
+  validateScopes(scope);
+  return {access_token:renewed.access_token,scope,...(Number.isFinite(renewed.expiry_date)?{expiry_date:renewed.expiry_date}:{})};
+ }
+ // Cache only a checked bearer, never change the selected refresh token, and never
+ // overwrite a grant replaced since startup or one being written by an authorizer.
+ function persist(fresh){
+  let release;
+  try{
+   release=lock(file+'.authorize');
+   privateFile(config.tokenFile);
+   if(outsideRepo(config.tokenFile)!==file||!isDeepStrictEqual(readJSON(file),saved))return;
+   const next={...saved,...fresh};
+   if(fresh.expiry_date===undefined)delete next.expiry_date;
+   atomicJSON(file,next);saved=next;
+  }catch{/* The cache is optional; the verified in-memory grant still works. */}
+  finally{if(release)release();}
+ }
+ return {client,createGmail,timeoutMs,renew,persist};
+}
+
 // Injection is for synthetic tests. Production uses googleapis and its pinned Google endpoints.
+export async function renewedGmailSession(config,options,{runtime=false}={}){
+ const grant=savedGrant(config,options),auth=grant.client(),deadline=Date.now()+grant.timeoutMs;
+ const fresh=await grant.renew(auth,deadline);
+ // Prevent profile probing from refreshing or retrying with a different bearer.
+ auth.setCredentials({access_token:fresh.access_token});
+ const gmail=grant.createGmail(auth),startedAt=Date.now();
+ let profile;
+ try{profile=(await beforeDeadline(()=>gmail.users.getProfile({userId:'me',fields:runtime?'emailAddress,historyId':'emailAddress'},{timeout:Math.max(1,deadline-Date.now()),maxRedirects:0}),deadline)).data;}
+ catch{throw Error('Could not verify the renewed Gmail profile.');}
+ return {gmail,profile,startedAt,enableRuntimeRefresh(){
+  auth.setCredentials(fresh);
+  auth.refreshHandler=async()=>{
+   const next=await grant.renew(grant.client(),Date.now()+grant.timeoutMs);
+   grant.persist(next);
+   return next;
+  };
+ }};
+}
+
+export async function renewedGmailProfile(config,options){
+ return (await renewedGmailSession(config,options)).profile.emailAddress;
+}
+
 export async function authorize(config,print=console.log,{
  createAuth=(...args)=>new google.auth.OAuth2(...args),
- createGmail=auth=>google.gmail({version:'v1',auth}), timeoutMs=180000, expectedEmail,
+ createGmail=auth=>google.gmail({version:'v1',auth}), timeoutMs=180000, expectedEmail, requireNewToken=false, beforeWebLink,
 }={}) {
  const oauth=oauthConfig(config),c=credentials(config);
  if(fs.existsSync(config.tokenFile))privateFile(config.tokenFile);
@@ -67,9 +143,10 @@ export async function authorize(config,print=console.log,{
  fs.mkdirSync(path.dirname(tokenFile),{recursive:true,mode:0o700});
  let release;
  try {release=lock(tokenFile+'.authorize');} catch {throw Error('Authorization already locked for this token target; verify no authorizer is active before removing a stale lock');}
- let callback;
- const deadline=Date.now()+timeoutMs;
+ let callback,emitted=false;
+ let deadline=Date.now()+timeoutMs;
  try {
+  assertFreshToken(config.tokenFile,requireNewToken);
   const state=randomBytes(32).toString('hex');
   if(oauth.mode==='desktop')callback=await callbackServer(state,{timeoutMs});
   const redirectUri=oauth.mode==='web'?oauth.redirectUri:callback.redirectUri;
@@ -77,8 +154,17 @@ export async function authorize(config,print=console.log,{
   const {codeVerifier,codeChallenge}=await auth.generateCodeVerifierAsync();
   const authorizationUrl=auth.generateAuthUrl({access_type:'offline',prompt:'consent',scope:[SCOPE],
    include_granted_scopes:false,state,code_challenge:codeChallenge,code_challenge_method:'S256'});
-  if(oauth.mode==='web')callback=await webCallbackServer(state,{...oauth,authorizationUrl,timeoutMs});
+  if(oauth.mode==='web'){
+   callback=await webCallbackServer(state,{...oauth,authorizationUrl,timeoutMs,deferStart:!!beforeWebLink});
+   if(beforeWebLink){
+    if(await beforeDeadline(()=>beforeWebLink({redirectUri,listenPort:oauth.listenPort,verifyIngress:callback.verifyIngress}),deadline)===false)throw Error('Web route verification failed');
+    callback.start();
+    deadline=Date.now()+timeoutMs;
+   }
+   if(Date.now()>=deadline||(callback.active&&!callback.active()))throw Error('Authorization expired');
+  }
   print(oauth.mode==='web'?callback.startUrl:authorizationUrl);
+  emitted=true;
   const code=await callback.code;
   // Bound all network work and do not allow a late exchange to write after timeout.
   const remaining=()=>Math.max(1,deadline-Date.now());
@@ -92,22 +178,24 @@ export async function authorize(config,print=console.log,{
   if(typeof email!=='string'||email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw Error('Invalid Gmail profile');
   if(expectedEmail&&email.toLowerCase()!==expectedEmail.toLowerCase())throw new MailboxMismatch('The Google account selected does not match the requested mailbox. No token was saved.');
   if(Date.now()>=deadline || (callback.active&&!callback.active()))throw Error('Authorization expired');
-  atomicJSON(tokenFile,tokens);privateFile(tokenFile);
+  try{atomicJSON(tokenFile,tokens,{noReplace:requireNewToken});}catch(error){
+   if(requireNewToken&&error.code==='EEXIST')throw new TokenAlreadyExists('Installer will not replace an existing Gmail token.');
+   throw error;
+  }
+  privateFile(tokenFile);
   if(callback.complete)await callback.complete(true);
   return {authorized:true,email};
  } catch (error) {
   if(error instanceof AuthorizationTimeout||Date.now()>=deadline)callback?.close();
-  if(callback?.complete)await callback.complete(false);
+  if(emitted&&callback?.complete)await callback.complete(false);
   // Never propagate OAuth/Gaxios errors: they can contain codes, tokens and request URLs.
-  if(error instanceof MailboxMismatch)throw error;
+  if(error instanceof MailboxMismatch||error instanceof TokenAlreadyExists)throw error;
   throw Error('Authorization failed or expired. Check client, consent, proxy and permissions; previous token was not replaced unless persistence failed');
  } finally {callback?.close();release();}
 }
 export function gmailClient(config){
- const c=credentials(config);privateFile(config.tokenFile);const tokens=readJSON(config.tokenFile);validateScopes(tokens?.scope);
- const auth=new google.auth.OAuth2(c.client_id,c.client_secret);auth.setCredentials(tokens);
- auth.transporter.defaults={...auth.transporter.defaults,maxRedirects:0};
- // The library refreshes automatically. Persist refreshed credentials without logging them.
- auth.on('tokens',fresh=>{const merged={...readJSON(config.tokenFile),...fresh};validateScopes(merged.scope);atomicJSON(config.tokenFile,merged);});
- return google.gmail({version:'v1',auth});
+ // Legacy guided verification is also read-only and cannot use an on-disk bearer.
+ const grant=savedGrant(config),auth=grant.client();
+ auth.refreshHandler=()=>grant.renew(grant.client(),Date.now()+grant.timeoutMs);
+ return grant.createGmail(auth);
 }

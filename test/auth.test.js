@@ -6,7 +6,7 @@ import path from 'node:path';
 import net from 'node:net';
 import http from 'node:http';
 import {google} from 'googleapis';
-import {authorize,SCOPE,credentials,gmailClient} from '../src/auth.js';
+import {authorize,SCOPE,credentials,gmailClient,renewedGmailSession} from '../src/auth.js';
 import {main} from '../bin/gmail-filter.js';
 import {setup,atomicJSON,readJSON} from '../src/storage.js';
 
@@ -141,6 +141,41 @@ test('authorization locks canonical token target; lock release allows a fresh at
  const next=start(f);await next.url;await assert.rejects(next.result,/Authorization failed/);
 });
 
+test('fresh authorization does not replace a token arriving at the atomic commit point',async t=>{
+ const f=await fixture(t), link=fs.linkSync;
+ f.deps.requireNewToken=true;
+ const competing='{"refresh_token":"other-writer"}\n';
+ t.mock.method(fs,'linkSync',(source,target)=>{
+  if(target===f.config.tokenFile)fs.writeFileSync(target,competing,{flag:'wx',mode:0o600});
+  return link(source,target);
+ });
+ const flow=start(f),browser=await begin(f,flow);
+ await request(f,f.config.oauth.redirectUri+'?state='+browser.state+'&code=synthetic-code',{headers:{Cookie:browser.cookie}});
+ assert.equal((await request(f,'https://auth.example.com/filter-auth/result')).status,400);
+ await assert.rejects(flow.result,/not replace an existing Gmail token/i);
+ assert.equal(fs.readFileSync(f.config.tokenFile,'utf8'),competing);
+ assert.ok(fs.readdirSync(path.dirname(f.config.tokenFile)).every(name=>!name.endsWith('.tmp')&&!name.endsWith('.lock')));
+});
+
+test('a failed bound-listener Web preflight emits no real link and never exchanges a code',async t=>{
+ const f=await fixture(t);
+ let visited=false;
+ f.deps.beforeWebLink=async ({redirectUri,listenPort,verifyIngress})=>{
+  assert.equal(redirectUri,f.config.oauth.redirectUri);
+  assert.equal(listenPort,f.config.oauth.listenPort);
+  assert.equal(typeof verifyIngress,'function');
+  assert.equal((await request(f,redirectUri)).status,303);
+  visited=true;
+  return false;
+ };
+ const flow=start(f);
+ await assert.rejects(flow.result,/Authorization failed/);
+ assert.equal(visited,true);
+ assert.deepEqual(flow.logs,[]);
+ assert.equal(f.calls,0);
+ assert.equal(fs.existsSync(f.config.tokenFile),false);
+});
+
 test('Web credentials and doctor enforce client mode, registered redirect and pinned endpoints',async t=>{
  const f=await fixture(t),original=readJSON(f.config.oauthClientFile);
  atomicJSON(path.join(path.dirname(f.config.tokenFile),'config.json'),f.config);
@@ -176,17 +211,22 @@ test('real OAuth library token exchange and refresh use pinned endpoint and matc
  const flow=start(f),b=await begin(f,flow);
  await request(f,f.config.oauth.redirectUri+'?state='+b.state+'&code=synthetic-code',{headers:{Cookie:b.cookie}});
  await request(f,'https://auth.example.com/filter-auth/result');await flow.result;assert.equal(requests.length,1);
- const gmail=gmailClient(f.config),auth=gmail.context._options.auth;
- assert.equal(auth.transporter.defaults.maxRedirects,0);
- auth.credentials.expiry_date=1;
- auth.transporter.request=async options=>{
-  assert.equal(String(options.url),'https://oauth2.googleapis.com/token');
-  assert.equal(options.data.get('client_id'),'synthetic.apps.googleusercontent.com');
-  assert.equal(options.data.get('client_secret'),'synthetic-client-secret');
-  assert.equal(options.data.get('refresh_token'),'synthetic-refresh');
-  return {data:{access_token:'synthetic-fresh',expires_in:3600}};
- };
- await auth.getAccessToken();assert.equal(readJSON(f.config.tokenFile).access_token,'synthetic-fresh');
+ let refreshes=0;
+ const session=await renewedGmailSession(f.config,{createAuth:(...args)=>{
+  const auth=new google.auth.OAuth2(...args);
+  auth.transporter.request=async options=>{
+   assert.equal(auth.transporter.defaults.maxRedirects,0);
+   assert.equal(String(options.url),'https://oauth2.googleapis.com/token');
+   assert.equal(options.data.get('client_id'),'synthetic.apps.googleusercontent.com');
+   assert.equal(options.data.get('client_secret'),'synthetic-client-secret');
+   assert.equal(options.data.get('refresh_token'),'synthetic-refresh');
+   return {data:{access_token:`synthetic-fresh-${++refreshes}`,scope:SCOPE,expires_in:3600}};
+  };return auth;
+ },createGmail:auth=>({auth,users:{getProfile:async()=>({data:{emailAddress:'owner@example.com',historyId:'100'}})}})},{runtime:true});
+ assert.equal(readJSON(f.config.tokenFile).access_token,'synthetic-access');
+ session.enableRuntimeRefresh();
+ session.gmail.auth.credentials.expiry_date=1;
+ await session.gmail.auth.getAccessToken();assert.equal(readJSON(f.config.tokenFile).access_token,'synthetic-fresh-2');
  assert.equal(readJSON(f.config.tokenFile).refresh_token,'synthetic-refresh');
 });
 

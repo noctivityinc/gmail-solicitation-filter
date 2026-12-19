@@ -35,17 +35,17 @@ Dry-run and apply have separate checkpoints, so previewing does not consume appl
 - Scores at least `0.70` and below `0.85` are review decisions written as JSON to stdout; they do not remove mail from the Inbox.
 - The app preserves read/unread state. It is not intended to send or delete email or to change Gmail Spam rules.
 
+Optional [Slack review alerts](terminal-setup.md#slack-review-alerts) post the score and Gmail message ID during apply only. A bounded ledger retains up to 10,000 confirmed posts to suppress ordinary replays; it is not exactly-once if Slack accepts a request before the local write. Slack errors emit a sanitized failure notice and do not hold up Gmail; failed posts are not queued for retry. Stdout is not proof of Slack delivery. Email, SMS, webhook and digest delivery are not built in.
+
 ### Slack review alerts
 
-No need to repeat Gmail, Pub/Sub, or Jev setup. In the existing checkout, with the user's approval for one synthetic test post, run:
+An existing install can use `npm run setup -- --slack-only` in a private terminal, or keep using the `npm run slack:setup` command:
 
 ```sh
 npm run slack:setup -- --config /absolute/private/config.json --channel CHANNEL_ID --token-file /absolute/private/slack-bot.key --send-test
 ```
 
-Use the installation's existing private config. Omit `--config` only if it uses the default location. Use an approved [Slack app](https://api.slack.com/apps) installed in the intended workspace, with bot scope `chat:write` and an invitation to the selected `C…` or `G…` channel. Keep its bot token in a private mode-`0600` file outside the repo; do not put the token itself in the command or chat. The test contains no Gmail data. On success the command saves only `slack.channelId` and `slack.tokenFile`. It never starts or restarts the worker; an already-running worker picks up the change on its next approved restart.
-
-Only **70% to below 85%** scores post, only during apply. The alert contains the score and Gmail message ID—not sender, subject or body. A local ledger remembers the last 10,000 confirmed posts to suppress normal replays; it does not guarantee exactly-once across a crash after Slack accepts a request. Slack failures emit a sanitized worker-log event and do not stall Gmail; failed posts are not queued. Email, SMS, webhook and digest delivery are not built in.
+Run only after approval for a synthetic test in that channel. `--config` is optional for the default path. Use an approved Slack app with `chat:write` that is invited to the channel. The token stays in a private mode-`0600` file outside the repo. Both commands leave Gmail, Pub/Sub and Jev config unchanged; neither starts or restarts a worker.
 
 ## Sender-domain whitelist
 
@@ -84,6 +84,8 @@ Before declaring service deployment complete, read back its exact definition and
 Choose [Desktop loopback or remote HTTPS Web mode](google-setup.md#2-choose-authorization-mode-then-configure-google-auth-platform) before creating the client. Existing configs default to Desktop. [Web setup](web-oauth.md) documents the exact HTTPS redirect, fixed loopback port, prefix-preserving nginx route and separate temporary ngrok alternative. Never repoint an existing production tunnel. Disable inspection/capture and access/query logs before sharing the secret start capability privately. The start link must be opened in the same browser that completes consent.
 
 `authorize` changes only the private mailbox token, after a Gmail profile read reports the actual email; it does not start a worker, register a watch, send email, mutate labels or call a model. Check the reported mailbox. Stop only this installation's worker during credential migration/reauthorization, preserve its private state, and restart only in its approved mode. Do not reuse tokens across Desktop/Web clients. Per-token `.authorize.lock` excludes other authorizers, not already running refreshers. Ordinary timeout/failure tears down the listener and releases the lock. A crash/forced exit can leave a stale lock: verify no process owns that exact token target before removal. Do not reset state or broaden scopes to solve an OAuth error.
+
+Both `run` and `watch` renew the exact saved refresh token with the configured OAuth client at startup. They check the renewed bearer's scope (`gmail.modify` only), including a Google token-info lookup if the refresh response omits scope, and use that bearer for the Gmail profile check. A missing `scope` field in the saved file is not an error. If configured, `expectedMailbox` must match before a baseline can be created or reused. Setup verification is read-only on existing token files. During an active worker session, later scope-checked renewals may update the private bearer cache without replacing the selected refresh token or a grant saved by another authorizer.
 
 ## Troubleshooting
 

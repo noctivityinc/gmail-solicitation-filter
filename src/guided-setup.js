@@ -125,8 +125,8 @@ export function setupPlan(o,status={}) {
 }
 
 // No shell or inherited output. Cloud responses and SDK errors are never emitted.
-export function gcloud(args){
- const result=spawnSync('gcloud',[...args,'--quiet','--format=json'],{encoding:'utf8',timeout:90000,maxBuffer:1024*1024,env:{...process.env,CLOUDSDK_CORE_DISABLE_PROMPTS:'1'}});
+export function gcloud(args,env=process.env){
+ const result=spawnSync('gcloud',[...args,'--quiet','--format=json'],{encoding:'utf8',timeout:90000,maxBuffer:1024*1024,env:{...env,CLOUDSDK_CORE_DISABLE_PROMPTS:'1'}});
  if(result.status!==0||result.error)return {ok:false,notInstalled:result.error?.code==='ENOENT',missing:/\bNOT_FOUND\b|(?:Resource not found|was not found)\b/i.test(result.stderr||'')&&!/PERMISSION_DENIED|403|unauthorized|do not have permission/i.test(result.stderr||'')};
  try{return {ok:true,data:JSON.parse(result.stdout||'null')};}catch{return {ok:false};}
 }
@@ -134,13 +134,32 @@ export function provisionCloud(o,run=gcloud){
  const target=names(o);
  function call(args){return run([...args,`--project=${o.project}`,...(o.provisioner?[`--account=${o.provisioner.split(':')[1]}`]:[])]);}
  function requireOk(result,label){if(!result.ok)throw Error(`Cloud provisioning stopped: ${label}. Check Google Cloud sign-in and project IAM; rerun to resume.`);return result.data;}
- if(!o.apisEnabled)requireOk(call(['services','enable','gmail.googleapis.com','pubsub.googleapis.com']),'enable Gmail and Pub/Sub APIs');
+ const apis=['gmail.googleapis.com','pubsub.googleapis.com'];
+ if(!o.apisEnabled){
+  requireOk(call(['services','enable',...apis]),'enable Gmail and Pub/Sub APIs');
+  if(o.verifyWrites){
+   const check=call(['services','list','--enabled','--filter=config.name:(gmail.googleapis.com pubsub.googleapis.com)']);
+   if(!check.ok||!Array.isArray(check.data)||!apis.every(api=>check.data.some(v=>v.config?.name===api)))throw Error('Cloud readback did not verify the Gmail and Pub/Sub APIs.');
+  }
+ }
  const topic=call(['pubsub','topics','describe',target.topic]);
- if(topic.missing)requireOk(call(['pubsub','topics','create',target.topic]),'create topic');
+ if(topic.missing){
+  requireOk(call(['pubsub','topics','create',target.topic]),'create topic');
+  if(o.verifyWrites){
+   const check=call(['pubsub','topics','describe',target.topic]);
+   if(!check.ok||check.data?.name!==target.topic)throw Error('Cloud readback did not verify the topic.');
+  }
+ }
  else requireOk(topic,'read topic');
- const subscription=call(['pubsub','subscriptions','describe',target.subscription]);
- if(subscription.missing)requireOk(call(['pubsub','subscriptions','create',target.subscription,`--topic=${target.topic}`]),'create pull subscription');
- else {
+ let subscription=call(['pubsub','subscriptions','describe',target.subscription]);
+ if(subscription.missing){
+  requireOk(call(['pubsub','subscriptions','create',target.subscription,`--topic=${target.topic}`]),'create pull subscription');
+  if(o.verifyWrites){
+   subscription=call(['pubsub','subscriptions','describe',target.subscription]);
+   if(!subscription.ok||subscription.data?.name!==target.subscription)throw Error('Cloud readback did not verify the pull subscription.');
+  }
+ }
+ if(!subscription.missing){
   const s=requireOk(subscription,'read subscription');
   if(s?.topic!==target.topic)throw Error('Existing subscription uses a different topic; choose another subscription');
   if(s.pushConfig?.pushEndpoint||s.bigqueryConfig?.table||s.cloudStorageConfig?.bucket||s.bigtableConfig?.table)throw Error('Existing subscription is not a pull subscription; choose another subscription');
@@ -149,9 +168,15 @@ export function provisionCloud(o,run=gcloud){
   ['topics',target.topic,'serviceAccount:gmail-api-push@system.gserviceaccount.com','roles/pubsub.publisher'],
   ['subscriptions',target.subscription,o.subscriber,'roles/pubsub.subscriber']
  ]){
-  const policy=requireOk(call(['pubsub',collection,'get-iam-policy',name]),`read ${collection} IAM`);
-  if(!policy?.bindings?.some(b=>!b.condition&&b.role===role&&b.members?.includes(member))){
+  const policyArgs=['pubsub',collection,'get-iam-policy',name];
+  const hasBinding=policy=>policy?.bindings?.some(b=>!b.condition&&b.role===role&&b.members?.includes(member));
+  const policy=requireOk(call(policyArgs),`read ${collection} IAM`);
+  if(!hasBinding(policy)){
    requireOk(call(['pubsub',collection,'add-iam-policy-binding',name,`--member=${member}`,`--role=${role}`,'--condition=None']),`grant ${role}`);
+   if(o.verifyWrites){
+    const check=call(policyArgs);
+    if(!check.ok||!hasBinding(check.data))throw Error(`Cloud readback did not verify ${role} on the requested ${collection}.`);
+   }
   }
  }
  return target;

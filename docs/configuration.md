@@ -9,6 +9,7 @@ Run `node bin/gmail-filter.js setup` first. Use the path it prints, not a config
 - `oauthClientFile`: absolute external path to your own downloaded mode-matched Google OAuth JSON, mode `0600`: Desktop `installed` by default, or Web `web` for explicit HTTPS mode. Never edit Desktop JSON into Web JSON.
 - `oauth`: optional, strictly validated. Absent or `{"mode":"desktop"}` keeps ephemeral Desktop loopback. Web requires exactly `{"mode":"web","redirectUri":"https://auth.example.com/filter-auth/callback","listenPort":8765}`. The canonical HTTPS URI must exactly occur in the downloaded Web JSON; no URL credentials/query/fragment. The fixed port (1024–65535) binds only 127.0.0.1. See [migration, prefix proxy and temporary-tunnel setup](web-oauth.md). No host/listen-address override or auto-detection is supported.
 - `tokenFile`: absolute external path for the user's mailbox authorization token. `authorize` creates it; never copy another account's token here.
+- `expectedMailbox`: optional Gmail address, saved by terminal setup after it verifies the approved mailbox. `run` and `watch` check the freshly renewed Gmail profile against it before using or creating a baseline. Manual configs may omit it; an existing baseline still cannot be reused across mailboxes.
 - `stateDir`: private external directory for the installation baseline, distinct dry/apply checkpoints, watch expiration, and runner lock. Do not share across mailboxes, delete to force replay, or commit it.
 - `whitelistFile`: external private exact-domain whitelist JSON maintained with the CLI; do not replace unreadable config with an empty list.
 - `reconcileSeconds`: periodic history/Inbox reconciliation interval; default `60`. Review quotas and supported validation before changing it.
@@ -20,6 +21,7 @@ Run `node bin/gmail-filter.js setup` first. Use the path it prints, not a config
 - `model.keyEnv`: the **name** of the environment variable holding your own model key, not the key value.
 - `model.model`: Jev model identifier; defaults to `jev-latest`.
 - `model.keyFile`: optional private absolute path outside the repo to a mode-`0600` file containing only the Jev key. Takes precedence over `model.keyEnv`. Never store the key itself in config.
+- Optional `slack`: set `channelId` to the exact Slack review channel and `tokenFile` to the private absolute path of the bot token. Use [`--slack-only`](terminal-setup.md#slack-review-alerts) to add this to an existing installation without redoing Gmail or Jev. The config stores no token value.
 
 Runtime paths must be external absolute paths. Keep parent directories private, files mode `0600`, and state/config directories mode `0700`. The app has path/permission checks; do not weaken them to use a repository-contained file or symlink. Its local `doctor` checks are not a remote credential validation.
 

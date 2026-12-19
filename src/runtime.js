@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {PubSub} from '@google-cloud/pubsub';
-import {gmailClient} from './auth.js';
-import {atomicJSON,readJSON,loadDomains,lock,privateFile} from './storage.js';
+import {renewedGmailSession} from './auth.js';
+import {atomicJSON,readJSON,loadDomains,lock,privateFile,validMailbox} from './storage.js';
 import {initialize,sync,renewWatch,notificationHandler,validateState} from './sync.js';
 import {processMessage} from './filter.js';
 import {scoreEmail} from './model.js';
@@ -27,14 +27,19 @@ async function notifyReview(config,id,decision,emit,fetch){
  }
 }
 async function session(config,options){
- const gmail=options.gmail||gmailClient(config),emit=options.emit||print,apply=options.apply===true;
+ const authorized=options.gmail?null:await renewedGmailSession(config,options.gmailAuth,{runtime:true});
+ const gmail=options.gmail||authorized.gmail,emit=options.emit||print,apply=options.apply===true;
  const baselineFile=path.join(config.stateDir,'baseline.json');const prior=readState(baselineFile);
- const baseline=await initialize(gmail,prior,x=>atomicJSON(baselineFile,x));
- const profile=(await gmail.users.getProfile({userId:'me'})).data;
+ const startedAt=authorized?.startedAt??Date.now();
+ const profile=authorized?authorized.profile:(await gmail.users.getProfile({userId:'me'})).data;
+ if(!validMailbox(profile?.emailAddress))throw Error('Could not verify the renewed Gmail profile.');
+ if(config.expectedMailbox!==undefined&&profile.emailAddress.toLowerCase()!==config.expectedMailbox.toLowerCase())throw Error('Authorized Gmail mailbox does not match the expected mailbox. Check the configured grant.');
+ const baseline=await initialize({users:{getProfile:()=>({data:profile})}},prior,x=>atomicJSON(baselineFile,x),()=>startedAt);
  if(profile.emailAddress!==baseline.emailAddress)throw Error('Checkpoint belongs to a different mailbox; use a separate configuration');
  const file=path.join(config.stateDir,apply?'apply.json':'dry-run.json');
  const state=readState(file)||structuredClone(baseline);validateState(state);
  if(state.emailAddress!==baseline.emailAddress||state.startedAt!==baseline.startedAt)throw Error('Checkpoint and baseline disagree');
+ authorized?.enableRuntimeRefresh();
  const process=options.process||((id)=>processMessage(id,{gmail,apply,loadWhitelist:()=>loadDomains(config.whitelistFile),score:email=>scoreEmail(email,config.model)}));
  const handle=async id=>{
   let m;try{m=(await gmail.users.messages.get({userId:'me',id,format:'full',fields:'id,labelIds,internalDate'})).data;}catch(e){if(Number(e.code||e.status)===404)return;throw e;}
