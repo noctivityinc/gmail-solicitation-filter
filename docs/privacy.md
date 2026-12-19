@@ -10,16 +10,9 @@
 
 Inspect the configuration and current implementation before deployment. State, logs, notification metadata, and backups can still contain sensitive identifiers even when they do not contain full bodies. Protect them as mailbox data. No attachments are intentionally sent to the model; body text can itself contain secrets, personal information, quoted messages, or regulated data. Truncation is not anonymization or redaction.
 
-## Model choices
+## Jev and consent
 
-The default provider is **`none`**: deterministic local classification without external model requests. This is a useful privacy-first starting point, but may miss subtle pitches. Do not imply that it has the same coverage as model-assisted classification.
-
-Optional providers supported by the application contract:
-
-- **`jev`** — TypeSafe SystemOne, using the user's `JEV_API_KEY`.
-- **`openai`** — OpenAI chat completions, using the user's `OPENAI_API_KEY` and configured model.
-
-Enabling a provider requires `model.consent: true` as well as explicit provider configuration. Set `model.keyEnv` to the correct variable name and choose the provider's compatible model; changing only the provider leaves Jev defaults in generated config. See [configuration](configuration.md) for fixed endpoints and exact disclosure limits. Obtain informed approval **before changing either setting**. Confirm the exact endpoint, model, fields transmitted, retention/training policy, data residency, account terms, organization approval, and budget. Do not assume a provider's consumer-chat policy applies to its API, or promise zero retention or no training without verifying the user's current contractual terms. There are no bundled or shared model credentials.
+Live filtering requires **Jev (TypeSafe SystemOne)**. Consent defaults off, and mailbox runs and watches cannot start until it is granted and a key is present. The offline `.eml` preview never sends content to Jev. The guided activation test sends only a fictional message. See [configuration](configuration.md) for the fixed endpoint and exact disclosure limits. Obtain informed approval before enabling. Confirm the endpoint, model, fields, provider retention/training terms, organizational approval, and budget. There are no bundled or shared credentials.
 
 Provider requests may incur usage charges. Gmail/Google Cloud, Pub/Sub, host, storage, and networking costs are separate. Set budget alerts and applicable provider usage caps; a cloud budget alert is generally not a hard spending limit. No fixed monthly cost or free-tier guarantee is made here. Model errors and network failures must not be interpreted as permission to classify all remaining mail as solicitation.
 
@@ -30,10 +23,10 @@ Agree separately to:
 - Creation or reuse of cloud resources and IAM changes.
 - Mailbox access using a restricted OAuth scope.
 - Coordination/replacement of an existing Gmail watch.
-- Reading real messages in a dry run. **Dry-run does not mean offline or private from the model.** With model mode enabled, it can still send content and spend money.
+- Reading real messages in a dry run. **Dry-run does not mean offline or private from Jev.** It can send content for scoring and incur costs without moving mail.
 - Continuous operation, its external API calls, and its private logs/state.
 - Gmail label mutations through `--apply` or persistent `apply: true`.
-- Optional third-party model processing.
+- Jev processing of messages that reach the model scoring step.
 - Any historical message inspection, replay, restoration, or cleanup outside routine new-mail handling.
 
 A request to install is not blanket approval to send test emails, replay a mailbox, delete messages, or enable a paid model. Use synthetic fixtures for initial tests. Request specific permission before a controlled real-mail acceptance test.

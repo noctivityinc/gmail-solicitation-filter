@@ -15,11 +15,11 @@ export function parseOptions(args) {
   if(seen.has(flag))throw Error('Duplicate option');
   seen.add(flag);
   if(flag==='--apis-enabled'){o.apisEnabled=true;continue;}
-  if(['--authorize','--provision','--use-existing','--verify','--cloud-shell','--cloud-access'].includes(flag)){
+  if(['--authorize','--provision','--use-existing','--verify','--cloud-shell','--cloud-access','--enable-jev'].includes(flag)){
    if(o.action!=='plan')throw Error('Choose one setup action per run');
    o.action=flag.slice(2);continue;
   }
-  if(!['--config','--project','--mailbox','--topic','--subscription','--subscriber','--provisioner','--browser'].includes(flag))throw Error('Unknown setup option');
+  if(!['--config','--project','--mailbox','--topic','--subscription','--subscriber','--provisioner','--browser','--jev-key-file'].includes(flag))throw Error('Unknown setup option');
   const value=args[++i];
   if(!value||value.startsWith('--'))throw Error(`Missing value for ${flag}`);
   o[flag.slice(2)]=value;
@@ -31,6 +31,7 @@ export function parseOptions(args) {
  if((o.subscriber||['provision','cloud-shell'].includes(o.action))&&!validSubscriber.test(o.subscriber||''))throw Error('Supply the existing --subscriber as user:EMAIL or serviceAccount:EMAIL');
  if((o.provisioner||o.action==='cloud-access')&&!validSubscriber.test(o.provisioner||''))throw Error('Supply the existing agent-controlled --provisioner as user:EMAIL or serviceAccount:EMAIL');
  if(o.apisEnabled&&o.action!=='provision')throw Error('--apis-enabled is for --provision only');
+ if(o['jev-key-file']&&o.action!=='enable-jev')throw Error('--jev-key-file is for --enable-jev only; provide a private absolute file path, not the key');
  return o;
 }
 
@@ -101,7 +102,7 @@ export function setupPlan(o,status={}) {
  return {project:o.project,mailbox:o.mailbox,config:o.config, ...target,steps:[
   {step:1,title:'Google Cloud setup',next:status.cloudAccess?'Project is readable with local gcloud. After approval, provision with the existing narrow subscriber identity. Read access does not prove write access.':'No local Cloud access confirmed. Run cloudAccessCommand with an existing agent-controlled provisioning identity and send its Console links and click-by-click instructions to the project administrator. If no such identity exists, use approved shared browser sign-in or state the exact blocker; do not invent an identity or start an SSH/code relay.',links:cloudLinks,command:`${command} --provision --subscriber ${quote(o.subscriber||'<type:email>')}${accountArg}`,cloudAccessCommand:`${command} --cloud-access --provisioner ${quote(o.provisioner||'<type:email>')}${o.subscriber?` --subscriber ${quote(o.subscriber)}`:''}`,afterConsoleGrantCommand:`${command} --provision --apis-enabled --subscriber ${quote(o.subscriber||'<type:email>')}${accountArg}`,cloudShellCommand:`${command} --cloud-shell --subscriber ${quote(o.subscriber||'<type:email>')}`,useExistingCommand:`${command} --use-existing`},
   {step:2,title:'Gmail sign-in',next:gmail.next,browser:o.browser||'remote',links:{oauthClients:`${base}/auth/clients${query}`,webSetup:'https://github.com/noctivityinc/gmail-solicitation-filter/blob/main/docs/web-oauth.md'},...(gmail.ready?{command:`${command} --authorize`}:{})},
-  {step:3,title:'Verify, then dry-run',next:'Verify the live mailbox identity and subscriber permission. After approval and watch-owner coordination, run an explicit dry-run with models disabled. Setup never starts a watch or worker.',command:`${command} --verify`,baselineCommand:`node bin/gmail-filter.js run --dry-run --config ${quote(o.config)}`,watchCommand:`node bin/gmail-filter.js watch --dry-run --config ${quote(o.config)}`}
+  {step:3,title:'Connect Jev, verify, then dry-run',next:'Jev is required. Find an authorized TypeSafe/Jev key in the installation’s secret store. If missing, ask for it through an approved private credential intake, not chat. Jev receives sender, subject and limited body text of messages that reach model scoring; no attachments are sent. After approval, use --enable-jev to verify scoring on fictional data and save activation. Then --verify checks Jev, Gmail identity and Pub/Sub. Only then use the approved dry-run commands. Setup never starts filtering.',jevCommand:`${command} --enable-jev`,jevPrivateFileCommand:`${command} --enable-jev --jev-key-file '/absolute/private/jev-api-key'`,command:`${command} --verify`,baselineCommand:`node bin/gmail-filter.js run --dry-run --config ${quote(o.config)}`,watchCommand:`node bin/gmail-filter.js watch --dry-run --config ${quote(o.config)}`}
  ]};
 }
 

@@ -2,12 +2,13 @@
 import fs from 'node:fs';
 import {PubSub} from '@google-cloud/pubsub';
 import {authorize,credentials,gmailClient,validateScopes} from '../src/auth.js';
-import {atomicJSON,loadConfig,lock,privateFile,readJSON,setup} from '../src/storage.js';
+import {atomicJSON,loadConfig,lock,outsideRepo,privateFile,readJSON,setup} from '../src/storage.js';
+import {requireJev,verifyJev} from '../src/model.js';
 import {cloudShellHandoff,consoleAccessHandoff,gcloud,gmailAuthorizationRoute,parseOptions,provisionCloud,setupPlan} from '../src/guided-setup.js';
 
 async function main(args){
  if(args.includes('--help')||args.includes('-h')){
-  console.log('npm run setup:guided -- --project PROJECT_ID --mailbox EMAIL [--config ABSOLUTE_PATH] [--topic ID] [--subscription ID] [--browser remote|local|ssh]\nDefault browser: remote (click-only Web OAuth). Choose local only for a browser on the installation host, or ssh only if the user explicitly opts in to forwarding.\nActions (one per run): --cloud-access --provisioner user:EMAIL|serviceAccount:EMAIL (generate Console handoff); --provision --subscriber user:EMAIL|serviceAccount:EMAIL (add --apis-enabled if the admin already enabled both APIs); --cloud-shell --subscriber TYPE:EMAIL (optional); --use-existing; --authorize; --verify. No action: create missing local config and show the three-step plan.');return;
+  console.log('npm run setup:guided -- --project PROJECT_ID --mailbox EMAIL [--config ABSOLUTE_PATH] [--topic ID] [--subscription ID] [--browser remote|local|ssh]\nDefault browser: remote (click-only Web OAuth). Choose local only for a browser on the installation host, or ssh only if the user explicitly opts in to forwarding.\nActions (one per run): --cloud-access --provisioner user:EMAIL|serviceAccount:EMAIL; --provision --subscriber TYPE:EMAIL [--apis-enabled]; --cloud-shell --subscriber TYPE:EMAIL; --use-existing; --authorize; --enable-jev [--jev-key-file ABSOLUTE_PRIVATE_PATH] (after approval for model processing); --verify. No action: create missing local config and show the three-step plan.');return;
  }
  if(process.platform!=='linux')throw Error('This release supports Linux only');
  const o=parseOptions(args);
@@ -31,7 +32,8 @@ async function main(args){
   return;
  }
  if(o.action==='plan'){
-  out({...plan,local:{oauthMode:config.oauth?.mode||'desktop',oauthClientReady:!!client,tokenFilePresentAndCompatible:token,oauthClientFile:config.oauthClientFile,modelsDisabled:config.model.provider==='none',applyDisabled:!config.apply,pubsubConfigured:!!(config.pubsub.topic&&config.pubsub.subscription)}});return;
+  let jevConfigured=false;try{requireJev(config.model);jevConfigured=true;}catch{}
+  out({...plan,local:{oauthMode:config.oauth?.mode||'desktop',oauthClientReady:!!client,tokenFilePresentAndCompatible:token,oauthClientFile:config.oauthClientFile,jevRequired:true,jevConfigured,jevScoringVerified:false,applyDisabled:!config.apply,pubsubConfigured:!!(config.pubsub.topic&&config.pubsub.subscription)}});return;
  }
  if(o.action==='provision'||o.action==='use-existing'){
   const release=lock(o.config+'.guided');
@@ -50,9 +52,27 @@ async function main(args){
   if(!process.stdout.isTTY)throw Error('Run --authorize in a private interactive terminal, not captured output');
   out(await authorize(config,link=>console.log(link),{expectedEmail:o.mailbox}));return;
  }
+ if(o.action==='enable-jev'){
+  const release=lock(o.config+'.guided');
+  try{
+   const current=loadConfig(o.config);
+   const model={provider:'jev',consent:true,keyEnv:current.model.provider==='jev'?current.model.keyEnv:'JEV_API_KEY',model:current.model.provider==='jev'?current.model.model:'jev-latest'};
+   const keyFile=o['jev-key-file']||(current.model.provider==='jev'?current.model.keyFile:undefined);
+   if(keyFile){
+    const actual=outsideRepo(keyFile);
+    const used=[o.config,current.oauthClientFile,current.tokenFile,current.stateDir,current.whitelistFile,current.pubsub.keyFile].filter(Boolean).map(outsideRepo);
+    if(used.includes(actual))throw Error('Jev key file must be distinct from other runtime files');
+    model.keyFile=actual;
+   }
+   await verifyJev(model);
+   atomicJSON(o.config,{...current,model});
+   out({step:3,jevScoringVerified:true,syntheticOnly:true,next:'Run --verify to confirm full setup. No watch or filtering was started.'});
+  }finally{release();}
+  return;
+ }
+ requireJev(config.model);
  if(!client||!token)throw Error('A compatible OAuth client and mailbox token must be present before verification');
  if(!config.pubsub.topic||!config.pubsub.subscription)throw Error('Set up Cloud resources and configure Pub/Sub first');
- if(config.model.provider!=='none')throw Error('Disable model processing for initial setup verification');
  let profile;
  try{profile=await gmailClient(config).users.getProfile({userId:'me'},{timeout:15000});}catch{throw Error('Gmail profile verification failed; check API enablement and the Gmail grant');}
  if(profile.data.emailAddress?.toLowerCase()!==o.mailbox.toLowerCase())throw Error('Authorized Gmail mailbox does not match the requested mailbox');
@@ -64,7 +84,8 @@ async function main(args){
   try{[grants]=await pubsub.subscription(config.pubsub.subscription).iam.testPermissions([permission],{timeout:15000,retry:null});}catch{throw Error('Subscriber verification failed; check the worker’s credentials and the subscription');}
   if(!grants[permission])throw Error('Worker credentials lack pubsub.subscriptions.consume on the target subscription');
  }finally{await pubsub.close();}
- out({step:3,mailboxVerified:true,subscriberConsumePermissionVerified:true,watchStarted:false,next:plan.steps[2].next,baselineCommand:plan.steps[2].baselineCommand,watchCommand:plan.steps[2].watchCommand});
+ await verifyJev(config.model);
+ out({step:3,mailboxVerified:true,subscriberConsumePermissionVerified:true,jevScoringVerified:true,watchStarted:false,next:'Setup verified. Run dry-run only after approval and watch-owner coordination.',baselineCommand:plan.steps[2].baselineCommand,watchCommand:plan.steps[2].watchCommand});
 }
 
 main(process.argv.slice(2)).catch(error=>{console.error(JSON.stringify({error:error.response?'Setup API call failed; check the current step and credentials':error.message}));process.exitCode=1;});

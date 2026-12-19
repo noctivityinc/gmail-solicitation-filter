@@ -32,14 +32,13 @@ export function loadConfig(file=defaultConfig()) {
  outsideRepo(file);privateFile(file);const c=readJSON(file);
  const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
  const keys=(x,allowed)=>Object.keys(x).every(k=>allowed.includes(k));
- if(!object(c)||!keys(c,['version','apply','oauth','oauthClientFile','tokenFile','stateDir','whitelistFile','reconcileSeconds','pubsub','model'])||!object(c.model)||!keys(c.model,['provider','consent','keyEnv','model'])||!object(c.pubsub)||!keys(c.pubsub,['topic','subscription','keyFile'])||['topic','subscription','keyFile'].some(k=>typeof c.pubsub[k]!=='string')||typeof c.model.model!=='string'||!c.model.model)throw Error('Invalid configuration shape or unknown field');
+ if(!object(c)||!keys(c,['version','apply','oauth','oauthClientFile','tokenFile','stateDir','whitelistFile','reconcileSeconds','pubsub','model'])||!object(c.model)||!keys(c.model,['provider','consent','keyEnv','model','keyFile'])||!object(c.pubsub)||!keys(c.pubsub,['topic','subscription','keyFile'])||['topic','subscription','keyFile'].some(k=>typeof c.pubsub[k]!=='string')||typeof c.model.model!=='string'||!c.model.model||(c.model.keyFile!==undefined&&typeof c.model.keyFile!=='string'))throw Error('Invalid configuration shape or unknown field');
  oauthConfig(c);
  if(!c||c.version!==1||typeof c.apply!=='boolean'||!c.model||!['none','jev','openai'].includes(c.model.provider)||typeof c.model.consent!=='boolean')throw Error('Invalid configuration');
  for(const k of ['tokenFile','oauthClientFile','stateDir','whitelistFile'])outsideRepo(c[k]);
- const runtimePaths=[file,c.tokenFile,c.oauthClientFile,c.stateDir,c.whitelistFile,...(c.pubsub.keyFile?[c.pubsub.keyFile]:[])].map(outsideRepo);
+ const runtimePaths=[file,c.tokenFile,c.oauthClientFile,c.stateDir,c.whitelistFile,...(c.pubsub.keyFile?[c.pubsub.keyFile]:[]),...(c.model.keyFile?[c.model.keyFile]:[])].map(outsideRepo);
  if(new Set(runtimePaths).size!==runtimePaths.length)throw Error('Runtime paths must be distinct');
  if(c.pubsub?.keyFile)outsideRepo(c.pubsub.keyFile);
- if(c.model.provider!=='none'&&!c.model.consent)throw Error('Model provider requires explicit model.consent:true');
  if(c.model.provider!=='none'&&(!/^[A-Z][A-Z0-9_]*$/.test(c.model.keyEnv||'')))throw Error('Invalid model key environment variable');
  if(c.model.provider==='openai'&&(typeof c.model.model!=='string'||!c.model.model))throw Error('OpenAI model name required');
  if(!Number.isInteger(c.reconcileSeconds)||c.reconcileSeconds<10||c.reconcileSeconds>86400)throw Error('reconcileSeconds must be 10–86400');
@@ -51,7 +50,7 @@ export function setup(file=defaultConfig()) {
  outsideRepo(file);if(fs.existsSync(file))throw Error('Configuration already exists');
  const dir=path.dirname(file),stateDir=path.join(dir,'state');
  fs.mkdirSync(dir,{recursive:true,mode:0o700});fs.mkdirSync(stateDir,{recursive:true,mode:0o700});
- const c={version:1,apply:false,oauthClientFile:path.join(dir,'oauth-client.json'),tokenFile:path.join(dir,'token.json'),stateDir,whitelistFile:path.join(dir,'whitelist.json'),reconcileSeconds:60,pubsub:{topic:'',subscription:'',keyFile:''},model:{provider:'none',consent:false,keyEnv:'JEV_API_KEY',model:'jev-latest'}};
+ const c={version:1,apply:false,oauthClientFile:path.join(dir,'oauth-client.json'),tokenFile:path.join(dir,'token.json'),stateDir,whitelistFile:path.join(dir,'whitelist.json'),reconcileSeconds:60,pubsub:{topic:'',subscription:'',keyFile:''},model:{provider:'jev',consent:false,keyEnv:'JEV_API_KEY',model:'jev-latest'}};
  if(!fs.existsSync(c.whitelistFile))atomicJSON(c.whitelistFile,{domains:[]});
  atomicJSON(file,c);return c;
 }

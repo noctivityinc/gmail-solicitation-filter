@@ -16,7 +16,7 @@ test('whitelist exact domains, normalization, locking and malformed fail closed'
 });
 test('setup external private files; reject unsafe config and repository runtime paths', t=>{
  const dir=temp(); t.after(()=>fs.rmSync(dir,{recursive:true,force:true})); const file=path.join(dir,'config.json');
- setup(file); const c=loadConfig(file); assert.equal(c.apply,false); assert.equal(c.model.provider,'none');
+ setup(file); const c=loadConfig(file); assert.equal(c.apply,false); assert.equal(c.model.provider,'jev');assert.equal(c.model.consent,false);
  assert.equal(fs.statSync(file).mode&0o777,0o600); assert.equal(fs.statSync(c.whitelistFile).mode&0o777,0o600);
  assert.throws(()=>setup(file));
  atomicJSON(file,{...c,apply:'false'}); assert.throws(()=>loadConfig(file));

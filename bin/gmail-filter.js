@@ -6,6 +6,7 @@ import {defaultConfig,setup,loadConfig,loadDomains,updateDomains,privateFile,rea
 import {parseMessage,classify} from '../src/filter.js';
 import {authorize,validateScopes,credentials} from '../src/auth.js';
 import {runOnce,startWatch} from '../src/runtime.js';
+import {requireJev,modelKey} from '../src/model.js';
 const HELP=`Gmail solicitation filter — Linux / Node.js >=22
 
 Usage: gmail-solicitation-filter COMMAND [options]
@@ -25,7 +26,7 @@ Options:
   --file PATH           Local .eml input for preview only
   --help                Show this help
 
-Defaults: dry-run; model disabled; no historical backfill. Review decisions are
+Defaults: dry-run; Jev consent and a key are required for mailbox filtering; no historical backfill. Review decisions are
 JSON stdout. watch registers/renews Gmail watch even in dry-run, but never
 changes message labels without apply. Config/model consent changes need restart;
 whitelist reloads per message. OAuth absent = Desktop. Web requires a separate
@@ -57,11 +58,13 @@ export async function main(args=process.argv.slice(2),output=console.log){
  if(a.command==='setup'){setup(a.config);emit({created:true,config:a.config,next:'Choose Desktop (default) or Web HTTPS before creating your own OAuth client; see docs/google-setup.md. Install private matching JSON, chmod 600; run doctor then authorize'});return;}
  const config=loadConfig(a.config);
  if(a.command==='doctor'){
-  const checks={configuration:true,whitelist:true,oauthClient:false,token:false,modelKey:config.model.provider==='none'||Boolean(process.env[config.model.keyEnv]),pubsubConfigured:Boolean(config.pubsub?.topic&&config.pubsub?.subscription),pubsubKeyFile:!config.pubsub?.keyFile};
+  const checks={configuration:true,whitelist:true,oauthClient:false,token:false,modelKey:false,jevConsent:config.model.provider==='jev'&&config.model.consent===true,pubsubConfigured:Boolean(config.pubsub?.topic&&config.pubsub?.subscription),pubsubKeyFile:!config.pubsub?.keyFile};
+  try{if(config.model.provider==='jev'){modelKey(config.model);checks.modelKey=true;}}catch{}
   try{credentials(config);checks.oauthClient=true;}catch{}
   try{privateFile(config.tokenFile);validateScopes(readJSON(config.tokenFile)?.scope);checks.token=true;}catch{}
   if(config.pubsub?.keyFile)try{privateFile(config.pubsub.keyFile);checks.pubsubKeyFile=true;}catch{}
-  emit({ready:checks.oauthClient&&checks.token&&checks.modelKey,watchReady:checks.oauthClient&&checks.token&&checks.modelKey&&checks.pubsubConfigured&&checks.pubsubKeyFile,checks,mode:config.apply?'apply':'dry-run',oauthMode:config.oauth?.mode||'desktop',note:'Local checks only; no API, HTTPS proxy, tunnel, browser or ADC/IAM validation performed'});return;
+  const ready=checks.oauthClient&&checks.token&&checks.modelKey&&checks.jevConsent;
+  emit({ready,watchReady:ready&&checks.pubsubConfigured&&checks.pubsubKeyFile,checks,mode:config.apply?'apply':'dry-run',oauthMode:config.oauth?.mode||'desktop',note:'Local checks only; no live Jev, API, HTTPS proxy, tunnel, browser or ADC/IAM validation performed'});return;
  }
  if(a.command==='whitelist'){const domains=a.rest[0]==='list'?loadDomains(config.whitelistFile):updateDomains(config.whitelistFile,a.rest[0],a.rest[1]);emit({domains});return;}
  if(a.command==='preview'){
@@ -70,6 +73,7 @@ export async function main(args=process.argv.slice(2),output=console.log){
   emit({action:!valid||exempt||!rule.match?'keep':'would-route',reason:!valid?'ambiguous-identity':exempt?'whitelisted':rule.reason,offline:true,note:'No Gmail relationship verification or model call; not a live routing decision'});return;
  }
  if(a.command==='authorize'){emit(await authorize(config,output));return;}
+ requireJev(config.model);
  const apply=!a.dryRun&&(a.apply||config.apply);
  if(a.command==='run'){emit(await runOnce(config,{apply,emit}));return;}
  const watcher=await startWatch(config,{apply,emit});

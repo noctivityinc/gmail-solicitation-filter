@@ -65,7 +65,9 @@ test('real setup CLI resumes without overwriting config or starting a worker',t=
  assert.equal(JSON.parse(saved.stdout).provisioned,false);
  const c=JSON.parse(fs.readFileSync(file));
  assert.equal(c.pubsub.topic,`projects/${project}/topics/${input.topic}`);
- assert.equal(c.apply,false);assert.equal(c.model.provider,'none');
+ assert.equal(c.apply,false);assert.equal(c.model.provider,'jev');assert.equal(c.model.consent,false);
+ assert.equal(JSON.parse(plan.stdout).local.jevConfigured,false);
+ assert.match(JSON.parse(plan.stdout).steps[2].jevCommand,/--enable-jev/);
  assert.deepEqual(fs.readdirSync(c.stateDir),[]);
  assert.equal(fs.existsSync(c.tokenFile),false);
  fs.writeFileSync(c.oauthClientFile,JSON.stringify({installed:{project_id:project,client_id:'synthetic.apps.googleusercontent.com',client_secret:'synthetic',auth_uri:'https://accounts.google.com/o/oauth2/auth',token_uri:'https://oauth2.googleapis.com/token'}}),{mode:0o600});
@@ -129,4 +131,33 @@ test('remote browser is the default; Web and explicit Desktop opt-ins are the on
   assert.match(setupPlan({...base,browser},{oauthMode:'desktop',client:true}).steps[1].command,new RegExp(browser));
  }
  assert.equal(setupPlan(base,{oauthMode:'desktop',client:true,token:true}).steps[1].command,undefined);
+});
+
+test('legacy setup cannot filter without Jev; activation saves only after synthetic scoring succeeds',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'guided-jev-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const bin=fileURLToPath(new URL('../bin/guided-setup.js',import.meta.url));
+ const filter=fileURLToPath(new URL('../bin/gmail-filter.js',import.meta.url));
+ const file=path.join(dir,'config.json'),mock=path.join(dir,'mock.mjs'),key=path.join(dir,'jev-api-key');
+ fs.writeFileSync(key,'synthetic-jev-key\n',{mode:0o600});
+ fs.writeFileSync(mock,`globalThis.fetch=async (url, options)=>{
+ if(url!=='https://api.typesafe.ai/v1/systemone'||options.headers.Authorization!=='Bearer synthetic-jev-key'||JSON.parse(options.body).state.sender!=='sales@example.com') throw Error('Unexpected request');
+ return new Response(JSON.stringify({answers:{solicitation:{noul:0.91}}}),{status:process.env.TEST_JEV_FAIL==='1'?403:200});
+ };`);
+ const run=(args,fail='0',exe=bin)=>spawnSync(process.execPath,['--import',mock,exe,'--config',file,...args],{env:{...process.env,PATH:dir,JEV_API_KEY:'',TEST_JEV_FAIL:fail},encoding:'utf8',timeout:15000});
+ const base=['--project',project,'--mailbox',input.mailbox];
+ assert.equal(run(base).status,0);
+ const c=JSON.parse(fs.readFileSync(file));c.model.provider='none';fs.writeFileSync(file,JSON.stringify(c));
+ const stopped=run(['watch','--dry-run'],'0',filter);
+ assert.match(stopped.stderr,/Jev is required/);
+ assert.match(run([...base,'--enable-jev']).stderr,/JEV_API_KEY/);
+ const enable=[...base,'--enable-jev','--jev-key-file',key];
+ const failed=run(enable,'1');assert.match(failed.stderr,/Jev verification failed/);
+ assert.equal(JSON.parse(fs.readFileSync(file)).model.provider,'none');
+ const success=run(enable);assert.equal(success.status,0,success.stderr);
+ assert.equal(JSON.parse(success.stdout).jevScoringVerified,true);
+ assert.doesNotMatch(success.stdout,/synthetic-jev-key/);
+ const updated=JSON.parse(fs.readFileSync(file));
+ assert.deepEqual(updated,{...c,model:{provider:'jev',consent:true,keyEnv:'JEV_API_KEY',model:'jev-latest',keyFile:key}});
+ assert.deepEqual(fs.readdirSync(updated.stateDir),[]);
 });

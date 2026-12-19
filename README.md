@@ -2,7 +2,7 @@
 
 **Self-hosted, agent-installable Gmail triage. Your project, your credentials, your mailbox.**
 
-Moves high-confidence cold pitches out of the Inbox into `Solicitations`, while preserving read/unread state and applying conservative protections for useful correspondence. Starts in **dry-run**. Optional model classification is off until you choose a provider and consent to sharing message content.
+Uses **Jev (TypeSafe SystemOne)** to score mail that isn't resolved by local protections or deterministic rules. Moves high-confidence pitches to `Solicitations` when explicitly enabled, preserving read/unread state. Starts in **dry-run**; setup is not complete until Jev can score and the owner has approved sending the documented fields to it.
 
 This is source you run, **not a hosted service**. There are no shared OAuth clients or model keys. Gmail delivers the message first; this filter cannot guarantee suppression of phone or desktop notifications.
 
@@ -22,7 +22,7 @@ The command creates missing private local config and prints the next commands an
 1. **Check what's already set up.** Inspect the current checkout, private config, authorized Google integration, and any existing Gmail watch. If this installation has a usable grant for this mailbox and the matching client, reuse it. Don't redo consent or set up ngrok just to add Pub/Sub. Resume from the first missing step; don't ask the user to recreate resources or supply credentials you already have authorized access to.
 2. **Set up Google Cloud using existing access.** In the OAuth client's project, enable Gmail and Pub/Sub as needed. Reuse or provision the topic, pull subscription, and narrowly scoped IAM using the [Google setup commands](docs/google-setup.md#3-create-a-topic-and-a-pull-subscription). Request approval for the scoped changes, then do the work yourself. If you're missing permission, name the exact blocked action and who can approve it. A pull subscription doesn't need a public callback or webhook.
 3. **If Gmail needs a new grant, give the owner one private sign-in link.** The agent prepares the OAuth client and callback **before** handing off the link. Use Desktop if the browser can reach the loopback listener; otherwise use Web OAuth on an [approved HTTPS route](docs/web-oauth.md). Don't lead with ngrok. If no safe route is available, state the one specific blocker and the shortest supported alternative. Never ask for OAuth codes, tokens, or passwords in chat.
-4. **Verify in dry-run.** Install on Linux with Node.js 22+, run the tests, verify the intended account, and start only the approved dry-run checks with models off. Coordinate any existing watch before registering one. Report what's verified and what's still blocked. Don't enable continuous operation, email moves, models, historical cleanup, or test sends without separate approval.
+4. **Connect Jev and verify in dry-run.** Use the installation's approved private credential intake if a Jev key is missing. Record permission for Jev to score mail and exercise the synthetic scoring check. Coordinate any existing watch before registering one. Don't enable continuous operation, email moves, historical cleanup, or test sends without separate approval.
 
 For the commands, start at [Installation](#installation). Use [Google setup](docs/google-setup.md) for project and IAM details. Open the HTTPS guide only if you actually need Web OAuth.
 
@@ -34,7 +34,7 @@ For the commands, start at [Installation](#installation). Use [Google setup](doc
 
 1. **Cloud:** `--provision --subscriber TYPE:EMAIL` uses an already authorized `gcloud` identity to enable the APIs, create or reuse the topic and pull subscription, grant narrow IAM, and save the resource IDs. It makes real Google Cloud changes: run only after approval. The subscriber must already exist and match the worker's ADC/key. If provisioning was done in the Console or Cloud Shell, use the printed `--use-existing` command on the worker host instead; it saves the IDs without making Cloud changes.
 2. **Gmail:** Skip fresh consent if a compatible grant exists. Otherwise the guided default is `--browser remote`: a click-only Web OAuth link. Even if a Desktop client is already present, the wizard will not print or launch Desktop authorization in this mode. Use the OAuth Clients Console link to create a **Web application** client, with the exact callback from an approved HTTPS route, then follow the [Web OAuth setup guide](docs/web-oauth.md). Verify the callback and launch the printed `--authorize` only when the owner is ready. Send only the private start link, not a command. Use `--browser local` only when the owner's browser runs on the installation host; use `--browser ssh` only if they explicitly choose forwarding. Do not bypass the guided check using the lower-level CLI. If no approved HTTPS route is available, report that blocker rather than substituting an SSH task.
-3. **Verify:** `--verify` checks live Gmail mailbox identity and Pub/Sub consume permission using the worker's actual environment. It does not create a watch or prove watch delivery. Then use the printed dry-run command(s) after watch-owner coordination and approval. The setup script never starts filtering or enables email moves.
+3. **Jev and verification:** Use `--enable-jev` after model-processing approval. It uses the worker's `JEV_API_KEY` or a mode-`0600` external file (`--jev-key-file`) and checks Jev with fictional mail before saving activation. On an existing install, keep the Google and Pub/Sub settings and resume here. `--verify` checks Jev, Gmail mailbox identity and Pub/Sub consume permission. It does not create a watch or prove watch delivery. Then use the printed dry-run commands after watch-owner coordination and approval. Setup never starts filtering or enables email moves.
 
 **Prompt to give your agent:** “Pull the latest `main`, reread the README’s Quick start, and resume from the first missing step. Do the setup with your existing authorized access. Bring me in only for a specific permission, a Google sign-in link, or an approval.”
 
@@ -45,7 +45,7 @@ Gmail delivery → Google Pub/Sub topic → pull subscription → your worker
                                                          ↓
                                    Gmail history + local protections
                                                          ↓
-                             optional consented model classification
+                             Jev scoring for unresolved mail
                                                          ↓
                                 dry-run decision OR Gmail label route
 ```
@@ -54,7 +54,7 @@ A pull subscription requires outbound connectivity only: **no webhook, MX change
 
 - Exact sender-domain whitelist, reloaded per message.
 - Conservative operational/customer/automated-message and verified-relationship protections; a `Re:` subject or forged reply header alone is not a trusted relationship.
-- Deterministic pitch classification, with optional model fallback.
+- Deterministic safety and pitch checks, with required Jev scoring for unresolved mail.
 - Route at confidence `>= 0.85`; review output at `>= 0.70` and `< 0.85`.
 - Review events are **JSON on stdout**, not built-in Slack/email/webhook alerts.
 - Daily watch renewal, periodic history reconciliation, persistent state, and retry behavior in the worker.
@@ -110,7 +110,7 @@ node bin/gmail-filter.js watch --dry-run
 
 `doctor` is a **local** check, not a live IAM, Gmail or proxy test. Before authorization it can report `ready: false` normally; inspect that field, not just the exit status. Without `oauth`, Desktop remains unchanged: printed Google URL and ephemeral `127.0.0.1` callback (local browser or approved SSH forwarding). Optional `oauth.mode: "web"` instead prints a secret, single-use HTTPS start link for the mailbox owner, sets a browser-bound secure cookie, and uses a fixed loopback port behind an approved HTTPS proxy/ngrok endpoint. Follow [Web setup](docs/web-oauth.md) for exact config, prefix-preserving nginx routing, separate temporary-tunnel alternative and inspection/logging safeguards; never repoint an existing production tunnel. Do not paste codes/tokens into chat or log the start link. After consent the command reports the actual Gmail profile email; compare it to the intended mailbox. Authorization alone does not start filtering, watch registration, label changes or a model.
 
-`run` performs one history synchronization. `watch` runs continuously using StreamingPull, daily watch renewal, and periodic reconciliation. Its first baseline does not sweep old Inbox mail. Dry-run avoids Gmail label mutations, **not Gmail reads, watch registration, or optional model costs**.
+Before `run` or `watch`, complete the guided Jev step. `run` performs one history synchronization. `watch` runs continuously using StreamingPull, daily watch renewal, and periodic reconciliation. Its first baseline does not sweep old Inbox mail. Dry-run avoids Gmail label mutations, **not Gmail reads, watch registration, or Jev requests and costs**. Use `preview` on a local `.eml` for an offline rules-only preview, not a live setup check.
 
 On resume, use the same private config/state, recheck existing processes and the explicit mode, and continue from the first unverified checkpoint. Do not reset state, reauthorize unnecessarily, or create duplicate resources to guess around an interruption.
 
@@ -148,11 +148,9 @@ Use only user-approved domains, not the placeholder. Matching uses the parsed Fr
 
 Exemptions affect classification going forward. They **do not restore old mail**. There is no supported bulk whitelist-cleanup command in this portable interface; any historical cleanup/restoration needs a separate reviewed, approved operation. Removing a solicitation label is not the same as restoring Inbox.
 
-## Optional models and costs
+## Jev and costs
 
-Default: `model.provider: none`. Optional providers are `jev` (TypeSafe SystemOne, `JEV_API_KEY`) and `openai` (OpenAI chat completions, `OPENAI_API_KEY`). Enabling either requires explicit configuration and `model.consent: true`.
-
-For OpenAI, explicitly change `model.keyEnv` to `OPENAI_API_KEY` and choose a compatible chat model; the generated config otherwise retains Jev defaults. See the [configuration reference](docs/configuration.md) for exact fields and fixed provider endpoints.
+Jev (TypeSafe SystemOne) is required for live mailbox filtering. A fresh install selects `jev` with consent still pending. Earlier `none` or `openai` configurations load for migration, but cannot run a worker. The guided Jev step upgrades only the model settings. See [configuration](docs/configuration.md#connect-jev-after-approval).
 
 Model requests disclose sender, subject, and a truncated body; attachments are not intentionally sent, but quoted text and secrets can still be in the body. Review the exact configured endpoint/model and current provider data terms. There are no shared keys, free inference promises, fixed cost estimates, or default third-party alert delivery. Google Cloud, hosting, and provider usage can incur separate charges. See [privacy](docs/privacy.md).
 
