@@ -42,11 +42,17 @@ A request to install is not blanket approval to send test emails, replay a mailb
 
 Use private files outside the Git checkout or an approved secret manager. Keep private directories owner-only (typically `0700`) and secret/config/state files owner-readable/writable only (typically `0600`). The app rejects repository-contained runtime paths; this is a safeguard, not a substitute for reviewing files before publication.
 
-Never place credentials in an issue, pull request, README, screenshot, example fixture, chat prompt, debug transcript, or shell command argument. In particular, do not ask the user to paste a Google password, OAuth code, refresh/access token, ADC JSON, service-account private key, or model API key into chat. Have the user download the Desktop client JSON to a private local path and enter provider credentials through a local secret workflow. For an agent installation, ask for the **path**, not the contents.
+Never place credentials in an issue, pull request, README, screenshot, example fixture, chat prompt, debug transcript, or shell command argument. In particular, do not ask the user to paste a Google password, OAuth code, refresh/access token, ADC JSON, service-account private key, or model API key into chat. Have the user download their chosen Desktop or Web client JSON to a private local path and enter provider credentials through a local secret workflow. For an agent installation, ask for the **path**, not the contents.
 
 The Desktop OAuth client identifier is not a confidential client secret in the security model, but use your own client, keep its downloaded JSON local, and never mistake it for a mailbox authorization token. Refresh tokens, ADC credentials, and model keys confer access and require stronger protection.
 
 Run as a dedicated unprivileged user when practical. Protect the host with updates, encrypted storage/backups where appropriate, and restricted administrative access. Logs containing message IDs or decisions should have a deliberate retention policy; do not forward them to a shared log sink without approval. Do not enable HTTP request/response dumps on production mail.
+
+## Optional remote HTTPS authorization
+
+[Web HTTPS/ngrok mode](web-oauth.md) uses a separate installation-owned Web client and a temporary loopback authorization listener behind a trusted HTTPS proxy. Client creation is not user consent. The unchanged `gmail.modify` grant is checked before a consented Gmail profile read reports the actual authorized email; no extra identity scope or message reads are needed by `authorize`. It does not start a watch, send email, change labels or invoke a model. Tokens are private atomic external files, not browser responses. Auth state and PKCE remain in process memory; the listener closes on completion/failure/timeout.
+
+The printed HTTPS start URL is a secret one-use capability for the intended owner, not a public login page. Deliver it privately without link previews or terminal/stdout capture. ngrok/TLS proxies can see browser callback codes and cookie/URL metadata. Disable ngrok inspection and review cloud Traffic Inspector/capture/replay, retention and every proxy/access/error/APM log before authorization. Disabling local inspection alone is not proof of zero capture or retention. Browser history/extensions can also retain sensitive URLs. Obtain consent for the selected provider and policy; no claim of zero leakage is made. The guide includes prefix-only routing and a separate temporary endpoint when the existing server cannot route safely; never repoint production. A leaked bootstrap link can let another browser claim the attempt, so discard it and start fresh if exposure is suspected.
 
 ## What this app does not promise
 

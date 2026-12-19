@@ -69,11 +69,18 @@ After the foreground dry run passes, use the host's supported process supervisor
 
 Before declaring service deployment complete, read back its exact definition and effective mode, check startup logs without secrets, verify a single worker, test restart, and observe renewal/reconciliation behavior. Avoid setting a service active before confirming model consent and apply mode. The host must stay on; a sleeping laptop is not an unattended mail server.
 
+## Authorization and reauthorization
+
+Choose [Desktop loopback or remote HTTPS Web mode](google-setup.md#2-choose-authorization-mode-then-configure-google-auth-platform) before creating the client. Existing configs default to Desktop. [Web setup](web-oauth.md) documents the exact HTTPS redirect, fixed loopback port, prefix-preserving nginx route and separate temporary ngrok alternative. Never repoint an existing production tunnel. Disable inspection/capture and access/query logs before sharing the secret start capability privately. The start link must be opened in the same browser that completes consent.
+
+`authorize` changes only the private mailbox token, after a Gmail profile read reports the actual email; it does not start a worker, register a watch, send email, mutate labels or call a model. Check the reported mailbox. Stop only this installation's worker during credential migration/reauthorization, preserve its private state, and restart only in its approved mode. Do not reuse tokens across Desktop/Web clients. Per-token `.authorize.lock` excludes other authorizers, not already running refreshers. Ordinary timeout/failure tears down the listener and releases the lock. A crash/forced exit can leave a stale lock: verify no process owns that exact token target before removal. Do not reset state or broaden scopes to solve an OAuth error.
+
 ## Troubleshooting
 
 - **Local doctor passes, live operation fails:** doctor checks local configuration, permissions, and credential presence, not the actual Gmail grant, cloud IAM, or provider account.
 - **OAuth unverified / test-user error:** check the selected project/client, consent audience, test-user list, and organization restrictions. Do not blindly bypass a warning.
-- **`invalid_grant` after about a week:** External / Testing refresh-token expiry is a likely cause. Review [Google setup](google-setup.md) and reauthorize locally; do not loop authorization or log the token.
+- **`invalid_grant` after about a week:** External / Testing refresh-token expiry is a likely cause. Review [Google setup](google-setup.md) and reauthorize in the configured mode; do not loop authorization or log the token.
+- **Web start/callback fails:** check the exact registered URI in freshly downloaded Web JSON, configured port, literal upstream Host, preserved prefix, same browser cookie and three-minute deadline. Review logging privately; never enable request dumps. A consumed link, denial or timeout needs a fresh `authorize` attempt. Doctor does not test the proxy. If a safe prefix route is impossible, use a separate temporary tunnel rather than moving production.
 - **Gmail watch fails:** verify the topic belongs to the OAuth client's project and Google's publisher has topic-level Publisher. Check domain-restricted sharing with an administrator.
 - **Pub/Sub permission denied:** check ADC for the service's actual OS user and worker identity. The Gmail publisher permission does not grant subscriber access.
 - **No messages processed:** confirm a single owner, correct mailbox/topic/subscription, nonexpired watch, and real eligible arrivals after baseline. No historical sweep on first run is intentional. Do not send a test email without permission.

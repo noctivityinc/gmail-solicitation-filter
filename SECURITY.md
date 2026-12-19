@@ -14,7 +14,7 @@ Include a minimal synthetic reproduction, affected revision, expected behavior, 
 
 ## Deployment security model
 
-This is user-operated software. Each installation uses its own Google Cloud project, Desktop OAuth client, mailbox authorization, Pub/Sub subscriber credentials, and optional model-provider account. No shared mailbox token, hosted authorization broker, or maintainer credential is required.
+This is user-operated software. Each installation uses its own Google Cloud project, mode-matched Desktop or Web OAuth client, mailbox authorization, Pub/Sub subscriber credentials, and optional model-provider account. No shared mailbox token, hosted authorization broker, or maintainer credential is required.
 
 The application requests `gmail.modify`, a restricted scope that grants broader Gmail access than its intended label-routing behavior. Treat the worker and its dependencies as capable of accessing the authorized mailbox. Do not run unreviewed changes or plugins under that identity. Default dry-run is not a security sandbox: it can read live mail and, when enabled, contact the configured model.
 
@@ -28,6 +28,12 @@ The application requests `gmail.modify`, a restricted scope that grants broader 
 - Keep an always-on host patched and private, restrict logs, use an unprivileged service user, and review dependencies and changes before upgrading.
 
 See [privacy](docs/privacy.md), [Google setup](docs/google-setup.md), and the [agent installation checkpoints](README.md#installation) for the consent and operational boundaries.
+
+## Remote Web OAuth boundary
+
+Optional Web mode requires a separate installation-owned Web client, an exact registered/configured HTTPS `/prefix/callback`, a fixed 127.0.0.1-only listener and a trusted same-host HTTPS proxy. It never infers redirects from requests. A secret single-use start capability sets a Secure/HttpOnly/SameSite=Lax, host-only, prefix-path cookie before Google consent. State and PKCE, short TTL, synchronous callback claiming and a canonical token-target authorization lock prevent cross-browser/replay/concurrent authorization replacement. Token exchange and refresh use pinned Google endpoints; broad grants fail closed. Authorization only reads Gmail profile identity after exchange, then writes the private token atomically; no send, label, model or watch operations occur.
+
+[Web deployment instructions](docs/web-oauth.md) are part of the security contract: disable ngrok inspection, review cloud capture/retention and every proxy/access/error/APM logger, keep the bootstrap URL private and unlogged, preserve only the auth prefix, and never repoint production. TLS terminators can observe callback codes; local inspection off is not a no-leakage guarantee. Stop this installation's worker during token/client migration to avoid racing an existing refresher. The authorization lock excludes authorizers, not unrelated services. No existing deployment is auto-configured.
 
 ## If credentials were exposed
 

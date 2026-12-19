@@ -6,7 +6,8 @@ Run `node bin/gmail-filter.js setup` first. Use the path it prints, not a config
 
 - `version`: configuration schema version; keep the generated value.
 - `apply`: defaults to `false`. `true` enables routing for `run`/`watch` without an apply flag; prefer explicit `--apply` and leave this false. `--dry-run` overrides both.
-- `oauthClientFile`: absolute external path to your downloaded Google Desktop / `installed` OAuth JSON, mode `0600`.
+- `oauthClientFile`: absolute external path to your own downloaded mode-matched Google OAuth JSON, mode `0600`: Desktop `installed` by default, or Web `web` for explicit HTTPS mode. Never edit Desktop JSON into Web JSON.
+- `oauth`: optional, strictly validated. Absent or `{"mode":"desktop"}` keeps ephemeral Desktop loopback. Web requires exactly `{"mode":"web","redirectUri":"https://auth.example.com/filter-auth/callback","listenPort":8765}`. The canonical HTTPS URI must exactly occur in the downloaded Web JSON; no URL credentials/query/fragment. The fixed port (1024–65535) binds only 127.0.0.1. See [migration, prefix proxy and temporary-tunnel setup](web-oauth.md). No host/listen-address override or auto-detection is supported.
 - `tokenFile`: absolute external path for the user's mailbox authorization token. `authorize` creates it; never copy another account's token here.
 - `stateDir`: private external directory for the installation baseline, distinct dry/apply checkpoints, watch expiration, and runner lock. Do not share across mailboxes, delete to force replay, or commit it.
 - `whitelistFile`: external private exact-domain whitelist JSON maintained with the CLI; do not replace unreadable config with an empty list.
@@ -63,6 +64,7 @@ Read the returned fields, not only the process exit status:
 
 - `ready` checks local prerequisites for a Gmail run: client/token presence and model-key presence when needed.
 - `watchReady` also checks topic/subscription configuration and an explicit Pub/Sub key file if selected.
+- `oauthMode` reports `desktop` or `web`; `checks.oauthClient` checks the selected client type, pinned Google endpoints and exact Web JSON redirect match. It does not query the Google console or validate HTTPS/ngrok routing.
 - Before authorization, missing token and `ready: false` are expected. A successful diagnostic command does not mean the installation is ready.
 - ADC availability, live cloud IAM, Gmail grants, API activation, model account access, and actual topic/subscription existence are **not** validated by doctor.
 

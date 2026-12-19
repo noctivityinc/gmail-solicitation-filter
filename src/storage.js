@@ -3,6 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
+import {oauthConfig} from './oauth-config.js';
 export const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 export const defaultConfig=()=>path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(),'.config'),'gmail-solicitation-filter','config.json');
 export function outsideRepo(file) {
@@ -31,7 +32,8 @@ export function loadConfig(file=defaultConfig()) {
  outsideRepo(file);privateFile(file);const c=readJSON(file);
  const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
  const keys=(x,allowed)=>Object.keys(x).every(k=>allowed.includes(k));
- if(!object(c)||!keys(c,['version','apply','oauthClientFile','tokenFile','stateDir','whitelistFile','reconcileSeconds','pubsub','model'])||!object(c.model)||!keys(c.model,['provider','consent','keyEnv','model'])||!object(c.pubsub)||!keys(c.pubsub,['topic','subscription','keyFile'])||['topic','subscription','keyFile'].some(k=>typeof c.pubsub[k]!=='string')||typeof c.model.model!=='string'||!c.model.model)throw Error('Invalid configuration shape or unknown field');
+ if(!object(c)||!keys(c,['version','apply','oauth','oauthClientFile','tokenFile','stateDir','whitelistFile','reconcileSeconds','pubsub','model'])||!object(c.model)||!keys(c.model,['provider','consent','keyEnv','model'])||!object(c.pubsub)||!keys(c.pubsub,['topic','subscription','keyFile'])||['topic','subscription','keyFile'].some(k=>typeof c.pubsub[k]!=='string')||typeof c.model.model!=='string'||!c.model.model)throw Error('Invalid configuration shape or unknown field');
+ oauthConfig(c);
  if(!c||c.version!==1||typeof c.apply!=='boolean'||!c.model||!['none','jev','openai'].includes(c.model.provider)||typeof c.model.consent!=='boolean')throw Error('Invalid configuration');
  for(const k of ['tokenFile','oauthClientFile','stateDir','whitelistFile'])outsideRepo(c[k]);
  const runtimePaths=[file,c.tokenFile,c.oauthClientFile,c.stateDir,c.whitelistFile,...(c.pubsub.keyFile?[c.pubsub.keyFile]:[])].map(outsideRepo);

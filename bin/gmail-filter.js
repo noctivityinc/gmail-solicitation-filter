@@ -4,14 +4,14 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {defaultConfig,setup,loadConfig,loadDomains,updateDomains,privateFile,readJSON} from '../src/storage.js';
 import {parseMessage,classify} from '../src/filter.js';
-import {authorize,validateScopes} from '../src/auth.js';
+import {authorize,validateScopes,credentials} from '../src/auth.js';
 import {runOnce,startWatch} from '../src/runtime.js';
 const HELP=`Gmail solicitation filter — Linux / Node.js >=22
 
 Usage: gmail-solicitation-filter COMMAND [options]
   setup                 Create external private configuration (offline)
   doctor                Check local prerequisites (offline)
-  authorize             Print desktop OAuth URL; listen on 127.0.0.1 for callback
+  authorize             OAuth only: Desktop loopback or configured Web HTTPS
   preview --file MAIL    Deterministic .eml preview (offline; no relationships/model)
   run                   One history sync; first run only records baseline
   watch                 StreamingPull + daily watch renewal + reconciliation
@@ -28,7 +28,10 @@ Options:
 Defaults: dry-run; model disabled; no historical backfill. Review decisions are
 JSON stdout. watch registers/renews Gmail watch even in dry-run, but never
 changes message labels without apply. Config/model consent changes need restart;
-whitelist reloads per message. See config.example.json and COMMANDS.md.
+whitelist reloads per message. OAuth absent = Desktop. Web requires a separate
+Web client, exact HTTPS redirectUri, fixed listenPort, trusted prefix-only proxy.
+Web prints a secret HTTPS start link; share privately, never log. No direct Google
+link for Web. See docs/google-setup.md, config.example.json and COMMANDS.md.
 `;
 export function parseArgs(args){
  let command,config=defaultConfig(),file,apply=false,dryRun=false;const rest=[],seen=new Set();
@@ -51,14 +54,14 @@ export async function main(args=process.argv.slice(2),output=console.log){
  const a=parseArgs(args);if(a.command==='help'){output(HELP);return;}
  if(process.platform!=='linux')throw Error('This release supports Linux only');
  const emit=x=>output(JSON.stringify(x));
- if(a.command==='setup'){setup(a.config);emit({created:true,config:a.config,next:'Install your desktop OAuth client JSON at oauthClientFile; chmod 600 it; run doctor and authorize'});return;}
+ if(a.command==='setup'){setup(a.config);emit({created:true,config:a.config,next:'Choose Desktop (default) or Web HTTPS before creating your own OAuth client; see docs/google-setup.md. Install private matching JSON, chmod 600; run doctor then authorize'});return;}
  const config=loadConfig(a.config);
  if(a.command==='doctor'){
   const checks={configuration:true,whitelist:true,oauthClient:false,token:false,modelKey:config.model.provider==='none'||Boolean(process.env[config.model.keyEnv]),pubsubConfigured:Boolean(config.pubsub?.topic&&config.pubsub?.subscription),pubsubKeyFile:!config.pubsub?.keyFile};
-  try{privateFile(config.oauthClientFile);checks.oauthClient=Boolean(readJSON(config.oauthClientFile)?.installed?.client_id);}catch{}
+  try{credentials(config);checks.oauthClient=true;}catch{}
   try{privateFile(config.tokenFile);validateScopes(readJSON(config.tokenFile)?.scope);checks.token=true;}catch{}
   if(config.pubsub?.keyFile)try{privateFile(config.pubsub.keyFile);checks.pubsubKeyFile=true;}catch{}
-  emit({ready:checks.oauthClient&&checks.token&&checks.modelKey,watchReady:checks.oauthClient&&checks.token&&checks.modelKey&&checks.pubsubConfigured&&checks.pubsubKeyFile,checks,mode:config.apply?'apply':'dry-run',note:'Local checks only; no API or ADC/IAM validation performed'});return;
+  emit({ready:checks.oauthClient&&checks.token&&checks.modelKey,watchReady:checks.oauthClient&&checks.token&&checks.modelKey&&checks.pubsubConfigured&&checks.pubsubKeyFile,checks,mode:config.apply?'apply':'dry-run',oauthMode:config.oauth?.mode||'desktop',note:'Local checks only; no API, HTTPS proxy, tunnel, browser or ADC/IAM validation performed'});return;
  }
  if(a.command==='whitelist'){const domains=a.rest[0]==='list'?loadDomains(config.whitelistFile):updateDomains(config.whitelistFile,a.rest[0],a.rest[1]);emit({domains});return;}
  if(a.command==='preview'){

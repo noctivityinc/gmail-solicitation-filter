@@ -12,7 +12,14 @@ Inventory existing Gmail watches, mail workers, Pub/Sub topics/subscriptions, se
 
 Enable the Gmail API and Cloud Pub/Sub API in the chosen project. Review Google's billing, pricing, quotas, and organizational requirements. Do not promise the service will remain free.
 
-## 2. Configure Google Auth Platform
+## 2. Choose authorization mode, then configure Google Auth Platform
+
+**Choose before creating a client:**
+
+- **Local Desktop (default):** a Linux browser on the installation host, or an approved SSH loopback forward, can reach the ephemeral callback. Create a **Desktop app** client (`installed` JSON). Existing config with no `oauth` section stays Desktop.
+- **Remote HTTPS/ngrok:** if the user cannot SSH or reach host loopback, use optional **Web** mode. Follow [the complete Web HTTPS guide](web-oauth.md) first: choose an exact HTTPS `/prefix/callback`, add a prefix-only proxy through the existing local web server or a separate temporary endpoint, disable inspection/capture/logging, and create a **separate Web application** client (`web` JSON) in this same project. Desktop JSON cannot be reused or edited into a Web client. Never repoint an existing production tunnel.
+
+Creating/downloading a client does not authorize a mailbox; the owner consents separately.
 
 In the Google Cloud console, select your project and configure Google Auth Platform (also called the OAuth consent screen):
 
@@ -20,7 +27,7 @@ In the Google Cloud console, select your project and configure Google Auth Platf
 2. Select **Internal** only if your eligible Workspace organization and intended users fit that audience. Personal Gmail accounts generally use **External**.
 3. For External / Testing, add the exact mailbox owner as a test user.
 4. Declare the scope the app requests: `https://www.googleapis.com/auth/gmail.modify`.
-5. Create an OAuth client of type **Desktop app**, and download its JSON file to a private location on the installation host, outside the checkout.
+5. Create an OAuth client of the **chosen type**: **Desktop app** for local loopback, or **Web application** for the explicitly configured remote HTTPS flow. For Web, register the exact HTTPS redirect URI before downloading the JSON. Keep the matching JSON mode `0600` on the installation host, outside the checkout.
 
 `gmail.modify` is a **restricted** scope. It grants much more than the label changes this app needs, including reading, composing, and sending mail; application behavior and scope permissions are different things. This repository does not require `mail.google.com`, a Gmail password, an app password, or domain-wide delegation. Do not silently broaden scopes during troubleshooting.
 
@@ -61,7 +68,7 @@ The special publisher `gmail-api-push@system.gserviceaccount.com` is Google's Gm
 
 There are **two distinct credentials**:
 
-- **Mailbox OAuth:** the Desktop client's user authorization token reads Gmail and changes labels.
+- **Mailbox OAuth:** the selected Desktop or Web client's user authorization token reads Gmail and changes labels.
 - **Worker ADC:** Application Default Credentials authorize the Pub/Sub client to pull and acknowledge notifications. They do not replace mailbox OAuth.
 
 Grant the worker identity `roles/pubsub.subscriber` on the intended subscription. The provisioning identity may need separate creation/IAM permissions; do not leave the runtime worker as project Owner simply because setup used an administrator account.
@@ -79,11 +86,11 @@ For an always-on Google Cloud host, prefer an attached dedicated service account
 
 The app uses a configured `pubsub.keyFile` explicitly when nonempty; otherwise it uses ADC. ADC looks first at `GOOGLE_APPLICATION_CREDENTIALS`, then local ADC, then an attached service account. A stale environment override can select an unintended account. A service manager may not inherit your interactive shell's home directory or environment. Verify its effective identity without printing credential values.
 
-## 5. Complete mailbox authorization locally
+## 5. Complete mailbox authorization in the chosen mode
 
-Use the application's documented auth command from [COMMANDS.md](../COMMANDS.md), after its private configuration points to the downloaded Desktop client JSON and token destination. The mailbox owner must personally choose the account and approve the permissions in a normal browser. Verify the authorized mailbox against the intended account before enabling mutations.
+Use the application's documented auth command from [COMMANDS.md](../COMMANDS.md), after its private configuration points to the downloaded mode-matched client JSON and private token destination. The mailbox owner must personally choose the account and approve the permissions in a normal browser. Verify the authorized mailbox against the intended account before enabling mutations.
 
-Use a supported loopback redirect and the app's actual auth flow. Google's out-of-band copy/paste authorization-code flow is deprecated and unsupported. Do not expose the callback on a public interface or invent a hosted redirect. If the flow cannot run safely on the chosen host, stop and resolve that limitation rather than collecting codes in chat.
+Desktop uses only its supported loopback redirect. Web uses the explicitly configured exact HTTPS redirect and trusted proxy; follow [Web authorization](web-oauth.md), including the secret HTTPS start link and browser cookie. The auth process reports the actual mailbox via a consented Gmail profile read; verify it against the intended account. Google's out-of-band copy/paste authorization-code flow is deprecated and unsupported. Never collect codes in chat or expose the loopback listener on a public interface.
 
 ### Remote Linux host: SSH loopback forwarding
 
@@ -126,6 +133,7 @@ These documents were retrieved while preparing this guide. Console labels and po
 - [Gmail push notifications](https://developers.google.com/workspace/gmail/api/guides/push)
 - [Gmail watch API and same-project requirement](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users/watch)
 - [Desktop / installed-app OAuth](https://developers.google.com/identity/protocols/oauth2/native-app)
+- [Web server OAuth and exact redirect URI requirements](https://developers.google.com/identity/protocols/oauth2/web-server)
 - [OAuth refresh-token expiration](https://developers.google.com/identity/protocols/oauth2#expiration)
 - [Gmail scopes and restricted data](https://developers.google.com/workspace/gmail/api/auth/scopes)
 - [Restricted-scope verification and exceptions](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification)

@@ -16,8 +16,10 @@ Read README.md, COMMANDS.md, SECURITY.md, and docs/ before acting. Inspect
 current CLI help and generated configuration; use only commands actually
 supported.
 
-Use my own Google Cloud project, Desktop OAuth client, mailbox authorization,
-and Pub/Sub subscriber identity. First discover and coordinate any existing
+Use my own Google Cloud project, mode-matched OAuth client, mailbox authorization,
+and Pub/Sub subscriber identity. Choose local Desktop or remote Web HTTPS mode
+before client creation; see docs/web-oauth.md for ngrok/proxy and logging safeguards.
+First discover and coordinate any existing
 Gmail watch/worker so you do not disrupt another integration. Keep credentials
 and runtime files outside the checkout. Ask me for private local file paths,
 never passwords, authorization codes, token JSON, or API keys in chat.
@@ -38,7 +40,7 @@ plan. Stop and report any missing implementation instead of inventing flags.
 
 - Choose an **always-on Linux host** with Node.js 22 or later. A sleeping laptop will not continuously process mail.
 - Create or select your own Google Cloud project and approve its resources, billing requirements, and administrator policies.
-- Configure Google Auth Platform, create a **Desktop app** OAuth client, and download its JSON to a private local path.
+- **Before client creation**, choose local **Desktop app** (default loopback) or remote **Web application** (HTTPS/ngrok). A Desktop client cannot be reused for Web; download your own matching JSON privately. See [remote HTTPS setup](docs/web-oauth.md).
 - Select the intended Google account in a browser and approve the restricted `gmail.modify` permission. No Gmail password or app password goes to the agent.
 - Decide whether to keep classification local (`none`) or approve an optional paid model and its data terms.
 - Review dry-run results, then explicitly authorize routing if you want it enabled.
@@ -57,7 +59,7 @@ Gmail delivery → Google Pub/Sub topic → pull subscription → your worker
                                 dry-run decision OR Gmail label route
 ```
 
-A pull subscription requires outbound connectivity only: **no webhook, MX change, public domain, or SMTP gateway**. Notifications carry mailbox/history metadata; the worker then retrieves mail through your own OAuth grant.
+A pull subscription requires outbound connectivity only: **no webhook, MX change, public domain, or SMTP gateway**. Optional remote Web OAuth uses a temporary HTTPS authorization route, not a push webhook. Notifications carry mailbox/history metadata; the worker then retrieves mail through your own OAuth grant.
 
 - Exact sender-domain whitelist, reloaded per message.
 - Conservative operational/customer/automated-message and verified-relationship protections; a `Re:` subject or forged reply header alone is not a trusted relationship.
@@ -99,7 +101,7 @@ Inspect the generated configuration, `config.example.json`, and the [configurati
 Follow [docs/google-setup.md](docs/google-setup.md):
 
 1. Enable Gmail and Pub/Sub APIs.
-2. Configure consent audience and restricted Gmail scope; create a Desktop OAuth client.
+2. Choose Desktop loopback or remote Web HTTPS **before client creation**, then configure consent and create the matching OAuth client. Web needs a separate installation-owned Web client in the same project, exact registered HTTPS redirect and a trusted prefix-only route; see [Web setup](docs/web-oauth.md).
 3. Create a topic in the OAuth client's **same project**, grant Google's Gmail publisher topic-level publish permission, and create a pull subscription.
 4. Configure separate subscriber ADC credentials with narrow subscription access.
 5. Populate the private config using implemented fields and local file paths.
@@ -115,7 +117,7 @@ node bin/gmail-filter.js run --dry-run
 node bin/gmail-filter.js watch --dry-run
 ```
 
-`doctor` is a **local** check, not a live IAM or Gmail test. Before authorization it can report `ready: false` normally; inspect that field, not just the exit status. `authorize` prints a Desktop OAuth URL (it does not launch a browser); the mailbox owner must open it and approve in a normal browser. The callback is on `127.0.0.1`. A remote host needs a supported secure local-forwarding arrangement; do not expose the callback publicly or substitute deprecated copy/paste-code OAuth. Do not paste authorization codes into chat.
+`doctor` is a **local** check, not a live IAM, Gmail or proxy test. Before authorization it can report `ready: false` normally; inspect that field, not just the exit status. Without `oauth`, Desktop remains unchanged: printed Google URL and ephemeral `127.0.0.1` callback (local browser or approved SSH forwarding). Optional `oauth.mode: "web"` instead prints a secret, single-use HTTPS start link for the mailbox owner, sets a browser-bound secure cookie, and uses a fixed loopback port behind an approved HTTPS proxy/ngrok endpoint. Follow [Web setup](docs/web-oauth.md) for exact config, prefix-preserving nginx routing, separate temporary-tunnel alternative and inspection/logging safeguards; never repoint an existing production tunnel. Do not paste codes/tokens into chat or log the start link. After consent the command reports the actual Gmail profile email; compare it to the intended mailbox. Authorization alone does not start filtering, watch registration, label changes or a model.
 
 `run` performs one history synchronization. `watch` runs continuously using StreamingPull, daily watch renewal, and periodic reconciliation. Its first baseline does not sweep old Inbox mail. Dry-run avoids Gmail label mutations, **not Gmail reads, watch registration, or optional model costs**.
 
@@ -176,6 +178,7 @@ Model requests disclose sender, subject, and a truncated body; attachments are n
 
 - [Application commands](COMMANDS.md)
 - [Google Cloud, OAuth, and Pub/Sub setup](docs/google-setup.md)
+- [Remote HTTPS/ngrok Web OAuth](docs/web-oauth.md)
 - [Operations, recovery, rollback, and uninstall](docs/operations.md)
 - [Privacy and model consent](docs/privacy.md)
 - [Security reporting](SECURITY.md)
