@@ -17,6 +17,8 @@ This is source you run, **not a hosted service**. There are no shared OAuth clie
 
 For the commands, start at [Installation](#installation). Use [Google setup](docs/google-setup.md) for project and IAM details. Open the HTTPS guide only if you actually need Web OAuth.
 
+**No Cloud login on the agent host?** Use the [browser-first Cloud access handoff](docs/google-setup.md#cloud-access-handoff-no-ssh-required). Cloud project access and Gmail consent are different. Do not default to SSH, tmux, or a `gcloud` verification-code relay for a user who asked for browser-only setup.
+
 **Prompt to give your agent:** “Pull the latest `main`, reread the README’s Quick start, and resume from the first missing step. Do the setup with your existing authorized access. Bring me in only for a specific permission, a Google sign-in link, or an approval.”
 
 ## How it works
