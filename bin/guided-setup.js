@@ -3,11 +3,11 @@ import fs from 'node:fs';
 import {PubSub} from '@google-cloud/pubsub';
 import {authorize,credentials,gmailClient,validateScopes} from '../src/auth.js';
 import {atomicJSON,loadConfig,lock,privateFile,readJSON,setup} from '../src/storage.js';
-import {gcloud,parseOptions,provisionCloud,setupPlan} from '../src/guided-setup.js';
+import {cloudShellHandoff,gcloud,parseOptions,provisionCloud,setupPlan} from '../src/guided-setup.js';
 
 async function main(args){
  if(args.includes('--help')||args.includes('-h')){
-  console.log('npm run setup:guided -- --project PROJECT_ID --mailbox EMAIL [--config ABSOLUTE_PATH] [--topic ID] [--subscription ID]\nActions (one per run): --provision --subscriber user:EMAIL|serviceAccount:EMAIL; --use-existing (save previously provisioned IDs); --authorize (private terminal, prepared callback); --verify (live read-only). No action: create missing local config and show the three-step plan.');return;
+  console.log('npm run setup:guided -- --project PROJECT_ID --mailbox EMAIL [--config ABSOLUTE_PATH] [--topic ID] [--subscription ID]\nActions (one per run): --provision or --cloud-shell (both require --subscriber user:EMAIL|serviceAccount:EMAIL); --use-existing (save previously provisioned IDs); --authorize (private terminal, prepared callback); --verify (live read-only). No action: create missing local config and show the three-step plan.');return;
  }
  if(process.platform!=='linux')throw Error('This release supports Linux only');
  const o=parseOptions(args);
@@ -20,6 +20,11 @@ async function main(args){
  const plan=setupPlan(o,{...config.pubsub,oauthMode:config.oauth?.mode,client:!!client,token,
   cloudAccess:o.action==='plan'&&gcloud(['projects','describe',o.project,`--project=${o.project}`]).ok});
  const out=value=>console.log(JSON.stringify(value,null,2));
+ if(o.action==='cloud-shell'){
+  const handoff=cloudShellHandoff(o);
+  console.log(`Cloud Shell: ${handoff.cloudShellUrl}\n${handoff.instructions.map((line,i)=>`${i+1}. ${line}`).join('\n')}\n\n\`\`\`sh\n${handoff.block}\n\`\`\`\n\nAgent only after success: ${plan.steps[0].useExistingCommand}`);
+  return;
+ }
  if(o.action==='plan'){
   out({...plan,local:{oauthMode:config.oauth?.mode||'desktop',oauthClientReady:!!client,tokenFilePresentAndCompatible:token,oauthClientFile:config.oauthClientFile,modelsDisabled:config.model.provider==='none',applyDisabled:!config.apply,pubsubConfigured:!!(config.pubsub.topic&&config.pubsub.subscription)}});return;
  }

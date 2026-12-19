@@ -14,7 +14,7 @@ export function parseOptions(args) {
   const flag=args[i];
   if(seen.has(flag))throw Error('Duplicate option');
   seen.add(flag);
-  if(['--authorize','--provision','--use-existing','--verify'].includes(flag)){
+  if(['--authorize','--provision','--use-existing','--verify','--cloud-shell'].includes(flag)){
    if(o.action!=='plan')throw Error('Choose one setup action per run');
    o.action=flag.slice(2);continue;
   }
@@ -26,11 +26,42 @@ export function parseOptions(args) {
  if(!validProject.test(o.project||''))throw Error('Supply a valid Google Cloud --project ID');
  if(!validEmail.test(o.mailbox||'')||o.mailbox.length>254)throw Error('Supply the intended Gmail --mailbox address');
  if(!validResource.test(o.topic)||!validResource.test(o.subscription))throw Error('Invalid topic or subscription ID');
- if((o.subscriber||o.action==='provision')&&!validSubscriber.test(o.subscriber||''))throw Error('Supply the existing --subscriber as user:EMAIL or serviceAccount:EMAIL');
+ if((o.subscriber||['provision','cloud-shell'].includes(o.action))&&!validSubscriber.test(o.subscriber||''))throw Error('Supply the existing --subscriber as user:EMAIL or serviceAccount:EMAIL');
  return o;
 }
 
 function names(o){return {topic:`projects/${o.project}/topics/${o.topic}`,subscription:`projects/${o.project}/subscriptions/${o.subscription}`};}
+export function cloudShellHandoff(o){
+ const {topic,subscription}=names(o);
+ if(!validProject.test(o.project)||!validResource.test(o.topic)||!validResource.test(o.subscription)||!validSubscriber.test(o.subscriber||''))throw Error('Invalid Cloud Shell handoff inputs');
+ const block=[
+  '(', 'set -euo pipefail',
+  `PROJECT=${quote(o.project)}`,`TOPIC=${quote(topic)}`,`SUBSCRIPTION=${quote(subscription)}`,`SUBSCRIBER=${quote(o.subscriber)}`,
+  'gc() { gcloud --project="$PROJECT" --quiet "$@"; }',
+  'ensure_resource() {',
+  '  local kind="$1" name="$2" result; shift 2',
+  '  if result=$(gc pubsub "$kind" describe "$name" 2>&1); then return; fi',
+  '  if [[ "$result" == *PERMISSION_DENIED* || "$result" == *403* || "$result" == *"do not have permission"* ]]; then printf "%s\\n" "$result" >&2; return 1; fi',
+  '  if [[ "$result" != *NOT_FOUND* && "$result" != *"Resource not found"* ]]; then printf "%s\\n" "$result" >&2; return 1; fi',
+  '  gc pubsub "$kind" create "$name" "$@"',
+  '}',
+  'gc services enable gmail.googleapis.com pubsub.googleapis.com',
+  'ensure_resource topics "$TOPIC"',
+  'ensure_resource subscriptions "$SUBSCRIPTION" --topic="$TOPIC"',
+  'ACTUAL=$(gc pubsub subscriptions describe "$SUBSCRIPTION" --format="value(topic)")',
+  'DELIVERY=$(gc pubsub subscriptions describe "$SUBSCRIPTION" --format="value(pushConfig.pushEndpoint,bigqueryConfig.table,cloudStorageConfig.bucket,bigtableConfig.table)" | tr -d "[:space:]")',
+  'if [[ "$ACTUAL" != "$TOPIC" || -n "$DELIVERY" ]]; then printf "%s\\n" "Existing subscription is not a pull subscription for the requested topic." >&2; exit 1; fi',
+  'gc pubsub topics add-iam-policy-binding "$TOPIC" --member=serviceAccount:gmail-api-push@system.gserviceaccount.com --role=roles/pubsub.publisher --condition=None',
+  'gc pubsub subscriptions add-iam-policy-binding "$SUBSCRIPTION" --member="$SUBSCRIBER" --role=roles/pubsub.subscriber --condition=None',
+  'printf "\\nCloud setup complete for %s\\nTopic: %s\\nSubscription: %s\\n" "$PROJECT" "$TOPIC" "$SUBSCRIPTION"',
+  ')'
+ ].join('\n');
+ return {cloudShellUrl:'https://shell.cloud.google.com/',instructions:[
+  'Open Google Cloud Shell in your browser. Sign in as the project administrator. Click Authorize if Google asks Cloud Shell to use that account.',
+  'Paste the single setup block into the browser terminal. It enables Gmail and Pub/Sub and provisions only the listed project/resources and subscriber binding. No SSH, separate CLI login, or verification code.',
+  'When Cloud Shell says “Cloud setup complete,” tell the agent to continue. Send no credentials or terminal dumps.'
+ ],block};
+}
 export function setupPlan(o,status={}) {
  const target=names(o);
  for(const field of ['topic','subscription'])if(status[field]&&status[field]!==target[field])throw Error(`Configured ${field} differs from the target project/resource; use its IDs or a separate config`);
@@ -38,7 +69,7 @@ export function setupPlan(o,status={}) {
  const command=`npm run setup:guided -- ${params}`;
  const base='https://console.cloud.google.com', query=`?project=${o.project}`;
  return {project:o.project,mailbox:o.mailbox,config:o.config, ...target,steps:[
-  {step:1,title:'Google Cloud setup',next:status.cloudAccess?'Project is readable with local gcloud. After approval, provision with the existing narrow subscriber identity. Read access does not prove write access.':'No local Cloud project read access confirmed. Use an approved shared browser for Cloud Console sign-in, or request the exact IAM grant for an existing provisioning identity. The Console URL is not a remote CLI grant. No SSH or code handoff.',links:{console:`${base}/home/dashboard${query}`,iam:`${base}/iam-admin/iam${query}`,shell:'https://shell.cloud.google.com/'},command:`${command} --provision --subscriber '<type:email>'`,useExistingCommand:`${command} --use-existing`},
+  {step:1,title:'Google Cloud setup',next:status.cloudAccess?'Project is readable with local gcloud. After approval, provision with the existing narrow subscriber identity. Read access does not prove write access.':'No local Cloud access confirmed. Use the approved shared browser if available. Otherwise run cloudShellCommand with the intended worker subscriber, and hand the administrator its Cloud Shell link and single setup block. Do not open a headless gcloud prompt, ask for SSH, or request a verification code.',links:{console:`${base}/home/dashboard${query}`,iam:`${base}/iam-admin/iam${query}`,shell:'https://shell.cloud.google.com/'},command:`${command} --provision --subscriber '<type:email>'`,cloudShellCommand:`${command} --cloud-shell --subscriber ${quote(o.subscriber||'<type:email>')}`,useExistingCommand:`${command} --use-existing`},
   {step:2,title:'Gmail sign-in',next:status.client&&status.token?'Reuse the existing compatible grant if live verification confirms the intended mailbox. Do not generate another sign-in link.':!status.client?`Prepare a matching ${status.oauthMode==='web'?'Web application OAuth client and approved HTTPS callback':'Desktop app OAuth client and reachable loopback browser'} first. Then run the authorize command in a private terminal and provide only its generated sign-in/start link to the mailbox owner.`:'Confirm the configured callback is reachable. Then run the authorize command in a private terminal and provide only its generated link to the mailbox owner.',links:{oauthClients:`${base}/auth/clients${query}`},command:`${command} --authorize`},
   {step:3,title:'Verify, then dry-run',next:'Verify the live mailbox identity and subscriber permission. After approval and watch-owner coordination, run an explicit dry-run with models disabled. Setup never starts a watch or worker.',command:`${command} --verify`,baselineCommand:`node bin/gmail-filter.js run --dry-run --config ${quote(o.config)}`,watchCommand:`node bin/gmail-filter.js watch --dry-run --config ${quote(o.config)}`}
  ]};

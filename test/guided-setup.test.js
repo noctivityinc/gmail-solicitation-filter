@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {setupPlan, provisionCloud, parseOptions} from '../src/guided-setup.js';
+import {cloudShellHandoff, setupPlan, provisionCloud, parseOptions} from '../src/guided-setup.js';
 const project='example-project';
 const input={project,mailbox:'owner@example.com',config:'/private/config.json',topic:'gmail-solicitations',subscription:'gmail-solicitations-worker'};
 
@@ -14,6 +14,7 @@ test('three steps by default, with a direct IAM link and no invented sign-in URL
  assert.deepEqual(plan.steps.map(x=>x.step),[1,2,3]);
  assert.equal(plan.steps[0].links.iam,`https://console.cloud.google.com/iam-admin/iam?project=${project}`);
  assert.match(plan.steps[0].next,/browser/i);
+ assert.match(plan.steps[0].cloudShellCommand,/--cloud-shell/);
  assert.match(plan.steps[1].next,/Web application/);
  assert.equal(plan.steps[1].signInUrl,undefined);
  assert.match(plan.steps[2].next,/dry-run/);
@@ -69,4 +70,26 @@ test('real setup CLI resumes without overwriting config or starting a worker',t=
  assert.notEqual(run('--verify').status,0);
  assert.notEqual(run('--topic','other-topic','--use-existing').status,0);
  assert.equal(JSON.parse(fs.readFileSync(file)).pubsub.topic,c.pubsub.topic);
+});
+
+test('Cloud Shell block runs without remote login, and refuses mismatched subscriptions before granting IAM',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'guided-cloud-shell-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const marker=path.join(dir,'iam-called');
+ fs.writeFileSync(path.join(dir,'gcloud'),`#!/bin/sh
+[ "$1" = --project=example-project ] || exit 20
+case "$*" in
+ *'--format=value(topic)'*) printf '%s\\n' "$TEST_TOPIC";;
+ *'add-iam-policy-binding'*) printf 'yes\\n' >> "$MARKER";;
+esac
+`,{mode:0o700});
+ const handoff=cloudShellHandoff({...input,subscriber:'user:worker@example.com'});
+ assert.equal(handoff.cloudShellUrl,'https://shell.cloud.google.com/');
+ assert.doesNotMatch(handoff.block,/ssh|gcloud auth|tmux/);
+ const execute=topic=>spawnSync('/bin/bash',['-c',handoff.block],{encoding:'utf8',env:{PATH:`${dir}:/usr/bin:/bin`,MARKER:marker,TEST_TOPIC:topic}});
+ assert.notEqual(execute('projects/other-project/topics/another-topic').status,0);
+ assert.equal(fs.existsSync(marker),false);
+ const good=execute(`projects/${project}/topics/${input.topic}`);
+ assert.equal(good.status,0,good.stderr);assert.match(good.stdout,/Cloud setup complete/);
+ assert.equal(fs.readFileSync(marker,'utf8'),'yes\nyes\n');
 });
