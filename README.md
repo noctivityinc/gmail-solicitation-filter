@@ -16,6 +16,12 @@ Read README.md, COMMANDS.md, SECURITY.md, and docs/ before acting. Inspect
 current CLI help and generated configuration; use only commands actually
 supported.
 
+For HTTPS/ngrok, follow the preflight in docs/web-oauth.md. Check available
+settings yourself or accept a current confirmation from the tunnel operator.
+Do not send the mailbox owner to the ngrok dashboard or block on ordinary
+metadata retention. Hold real sign-in only for unresolved secret-capture
+checks, not synthetic route tests.
+
 Use my own Google Cloud project, mode-matched OAuth client, mailbox authorization,
 and Pub/Sub subscriber identity. Choose local Desktop or remote Web HTTPS mode
 before client creation; see docs/web-oauth.md for ngrok/proxy and logging safeguards.
