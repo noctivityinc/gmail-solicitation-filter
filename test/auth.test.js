@@ -199,3 +199,11 @@ test('Desktop absent and explicit mode keep real ephemeral loopback + PKCE and s
   assert.deepEqual(await flow.result,{authorized:true,email:'owner@example.com'});assert.equal(f.calls,1);
  }
 });
+
+test('guided authorization rejects the wrong mailbox before storing a token',async t=>{
+ const f=await fixture(t,'desktop');f.deps.expectedEmail='intended@example.com';
+ const flow=start(f),url=new URL(await flow.url),callback=url.searchParams.get('redirect_uri');
+ await fetch(callback+'?state='+url.searchParams.get('state')+'&code=synthetic-code');
+ await assert.rejects(flow.result,/does not match the requested mailbox/);
+ assert.equal(fs.existsSync(f.config.tokenFile),false);
+});

@@ -6,6 +6,8 @@ Read [privacy and security](privacy.md) before authorization. Follow the reposit
 
 **Agent workflow:** Resume, don't restart. Check existing resources and authorized access first; use that access to make the approved project/API, topic, subscription, and IAM changes yourself. With a valid Gmail grant, go straight to Pub/Sub setup. If a grant is missing, prepare the supported callback and hand the mailbox owner a private sign-in link. Only ask them to act when Google requires their consent or you lack a specific permission. Use the commands and details below as reference, not as a checklist to hand to the user.
 
+Start with [`npm run setup:guided`](../README.md#quick-start-for-installing-agents). Use its project-specific links and generated commands. The manual Cloud commands below remain useful when provisioning from a different browser or environment than the worker.
+
 ## 1. Check ownership before creating anything
 
 Choose the intended Gmail account and a dedicated Google Cloud project you control. Confirm whether a Workspace administrator restricts OAuth clients, restricted Gmail scopes, third-party model processing, service-account keys, or external IAM principals. Ask the administrator to approve the intended client and narrowly scoped permissions; do not work around policy.

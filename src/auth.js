@@ -46,6 +46,7 @@ export function credentials(config) {
 }
 
 class AuthorizationTimeout extends Error {}
+class MailboxMismatch extends Error {}
 async function beforeDeadline(operation,deadline) {
  let timer;
  try {
@@ -58,7 +59,7 @@ async function beforeDeadline(operation,deadline) {
 // Injection is for synthetic tests. Production uses googleapis and its pinned Google endpoints.
 export async function authorize(config,print=console.log,{
  createAuth=(...args)=>new google.auth.OAuth2(...args),
- createGmail=auth=>google.gmail({version:'v1',auth}), timeoutMs=180000,
+ createGmail=auth=>google.gmail({version:'v1',auth}), timeoutMs=180000, expectedEmail,
 }={}) {
  const oauth=oauthConfig(config),c=credentials(config);
  if(fs.existsSync(config.tokenFile))privateFile(config.tokenFile);
@@ -89,6 +90,7 @@ export async function authorize(config,print=console.log,{
   const profile=await beforeDeadline(()=>createGmail(auth).users.getProfile({userId:'me'},{timeout:remaining()}),deadline);
   const email=profile.data.emailAddress;
   if(typeof email!=='string'||email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw Error('Invalid Gmail profile');
+  if(expectedEmail&&email.toLowerCase()!==expectedEmail.toLowerCase())throw new MailboxMismatch('The Google account selected does not match the requested mailbox. No token was saved.');
   if(Date.now()>=deadline || (callback.active&&!callback.active()))throw Error('Authorization expired');
   atomicJSON(tokenFile,tokens);privateFile(tokenFile);
   if(callback.complete)await callback.complete(true);
@@ -97,6 +99,7 @@ export async function authorize(config,print=console.log,{
   if(error instanceof AuthorizationTimeout||Date.now()>=deadline)callback?.close();
   if(callback?.complete)await callback.complete(false);
   // Never propagate OAuth/Gaxios errors: they can contain codes, tokens and request URLs.
+  if(error instanceof MailboxMismatch)throw error;
   throw Error('Authorization failed or expired. Check client, consent, proxy and permissions; previous token was not replaced unless persistence failed');
  } finally {callback?.close();release();}
 }

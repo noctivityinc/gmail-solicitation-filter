@@ -1,0 +1,72 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {setupPlan, provisionCloud, parseOptions} from '../src/guided-setup.js';
+const project='example-project';
+const input={project,mailbox:'owner@example.com',config:'/private/config.json',topic:'gmail-solicitations',subscription:'gmail-solicitations-worker'};
+
+test('three steps by default, with a direct IAM link and no invented sign-in URL',()=>{
+ const plan=setupPlan(input,{oauthMode:'web',client:false,token:false,cloudAccess:false});
+ assert.deepEqual(plan.steps.map(x=>x.step),[1,2,3]);
+ assert.equal(plan.steps[0].links.iam,`https://console.cloud.google.com/iam-admin/iam?project=${project}`);
+ assert.match(plan.steps[0].next,/browser/i);
+ assert.match(plan.steps[1].next,/Web application/);
+ assert.equal(plan.steps[1].signInUrl,undefined);
+ assert.match(plan.steps[2].next,/dry-run/);
+});
+
+test('existing grant is not sent through consent; different topic project fails closed',()=>{
+ assert.match(setupPlan(input,{client:true,token:true}).steps[1].next,/reuse/i);
+ assert.throws(()=>setupPlan(input,{topic:'projects/a-different-project/topics/topic'}),/project/i);
+ assert.throws(()=>parseOptions(['--project',project,'--mailbox','owner@example.com','--provision']),/subscriber/i);
+ assert.throws(()=>parseOptions(['--project','other;project','--mailbox','owner@example.com']),/project/i);
+});
+
+test('provision uses only explicit project, narrow roles and validates existing subscription topic',()=>{
+ const commands=[];
+ const state={exists:false,wrong:false};
+ function run(args){commands.push(args);const cmd=args.slice(0,3).join(' ');
+  if(cmd.endsWith('describe')) return state.exists?{ok:true,data:{topic:`projects/${state.wrong?'other-project':project}/topics/${input.topic}`}}:{ok:false,missing:true};
+  if(args.includes('get-iam-policy'))return {ok:true,data:{bindings:[]}};
+  return {ok:true};
+ }
+ const opts={...input,subscriber:'serviceAccount:worker@example-project.iam.gserviceaccount.com'};
+ const output=provisionCloud(opts,run);
+ assert.equal(output.subscription,`projects/${project}/subscriptions/${input.subscription}`);
+ assert.ok(commands.every(a=>a.includes(`--project=${project}`)));
+ assert.ok(commands.some(a=>a.includes('--role=roles/pubsub.publisher')));
+ assert.ok(commands.some(a=>a.includes('--role=roles/pubsub.subscriber')));
+ state.exists=true; state.wrong=true; commands.length=0;
+ assert.throws(()=>provisionCloud(opts,run),/subscription.*different topic/i);
+ assert.ok(!commands.some(a=>a.includes('add-iam-policy-binding')));
+});
+
+test('access denial is not mistaken for missing resource',()=>{
+ const calls=[];
+ assert.throws(()=>provisionCloud({...input,subscriber:'user:worker@example.com'},args=>{calls.push(args);return args.includes('describe')?{ok:false,missing:false}:{ok:true};}),/topic/i);
+ assert.ok(!calls.some(a=>a.includes('create')));
+});
+
+test('real setup CLI resumes without overwriting config or starting a worker',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'guided-setup-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=path.join(dir,'config.json');
+ const bin=fileURLToPath(new URL('../bin/guided-setup.js',import.meta.url));
+ const run=(...extra)=>spawnSync(process.execPath,[bin,'--config',file,'--project',project,'--mailbox',input.mailbox,...extra],{encoding:'utf8',env:{...process.env,PATH:dir},timeout:15000});
+ const plan=run();assert.equal(plan.status,0,plan.stderr);
+ assert.deepEqual(JSON.parse(plan.stdout).steps.map(x=>x.step),[1,2,3]);
+ const saved=run('--use-existing');assert.equal(saved.status,0,saved.stderr);
+ assert.equal(JSON.parse(saved.stdout).provisioned,false);
+ const c=JSON.parse(fs.readFileSync(file));
+ assert.equal(c.pubsub.topic,`projects/${project}/topics/${input.topic}`);
+ assert.equal(c.apply,false);assert.equal(c.model.provider,'none');
+ assert.deepEqual(fs.readdirSync(c.stateDir),[]);
+ assert.equal(fs.existsSync(c.tokenFile),false);
+ assert.notEqual(run('--verify').status,0);
+ assert.notEqual(run('--topic','other-topic','--use-existing').status,0);
+ assert.equal(JSON.parse(fs.readFileSync(file)).pubsub.topic,c.pubsub.topic);
+});

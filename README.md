@@ -8,6 +8,15 @@ This is source you run, **not a hosted service**. There are no shared OAuth clie
 
 ## Quick start for installing agents
 
+**Run this on the installation host** (substitute the actual project ID and mailbox):
+
+```sh
+npm ci
+npm run setup:guided -- --project PROJECT_ID --mailbox owner@example.com
+```
+
+The command creates missing private local config and prints the next commands and links as a numbered plan. Rerun it to resume. For a non-default private config or existing topic/subscription IDs, pass `--config`, `--topic`, and `--subscription` consistently. Do not pass the sample values literally.
+
 **The mailbox owner's job: confirm the mailbox, approve any needed Google Cloud changes, and open a private Google sign-in link if a new grant is needed.** The agent owns the setup and verification. Do not make the mailbox owner relay questions between agents or run commands you can run yourself.
 
 1. **Check what's already set up.** Inspect the current checkout, private config, authorized Google integration, and any existing Gmail watch. If this installation has a usable grant for this mailbox and the matching client, reuse it. Don't redo consent or set up ngrok just to add Pub/Sub. Resume from the first missing step; don't ask the user to recreate resources or supply credentials you already have authorized access to.
@@ -18,6 +27,12 @@ This is source you run, **not a hosted service**. There are no shared OAuth clie
 For the commands, start at [Installation](#installation). Use [Google setup](docs/google-setup.md) for project and IAM details. Open the HTTPS guide only if you actually need Web OAuth.
 
 **No Cloud login on the agent host?** Use the [browser-first Cloud access handoff](docs/google-setup.md#cloud-access-handoff-no-ssh-required). Cloud project access and Gmail consent are different. Do not default to SSH, tmux, or a `gcloud` verification-code relay for a user who asked for browser-only setup.
+
+**Run the action printed for each step:**
+
+1. **Cloud:** `--provision --subscriber TYPE:EMAIL` uses an already authorized `gcloud` identity to enable the APIs, create or reuse the topic and pull subscription, grant narrow IAM, and save the resource IDs. It makes real Google Cloud changes: run only after approval. The subscriber must already exist and match the worker's ADC/key. If provisioning was done in the Console or Cloud Shell, use the printed `--use-existing` command on the worker host instead; it saves the IDs without making Cloud changes.
+2. **Gmail:** Skip fresh consent if a compatible grant exists. Otherwise prepare the private client JSON and reachable callback, then run the printed `--authorize` in a private terminal and forward only its real sign-in link. Console/IAM links in the plan are navigation links, not authorization grants. The script cannot sign the owner in, create a shared browser, or set up a tunnel automatically.
+3. **Verify:** `--verify` checks live Gmail mailbox identity and Pub/Sub consume permission using the worker's actual environment. It does not create a watch or prove watch delivery. Then use the printed dry-run command(s) after watch-owner coordination and approval. The setup script never starts filtering or enables email moves.
 
 **Prompt to give your agent:** “Pull the latest `main`, reread the README’s Quick start, and resume from the first missing step. Do the setup with your existing authorized access. Bring me in only for a specific permission, a Google sign-in link, or an approval.”
 
