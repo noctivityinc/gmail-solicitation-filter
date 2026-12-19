@@ -28,7 +28,7 @@ For the commands, start at [Installation](#installation). Use [Google setup](doc
 
 **No Cloud login on the agent host?** Use the [browser-first Cloud access handoff](docs/google-setup.md#cloud-access-handoff-no-ssh-required). Cloud project access and Gmail consent are different. Do not default to SSH, tmux, or a `gcloud` verification-code relay for a user who asked for browser-only setup.
 
-If there is no approved shared browser, run the plan's `cloudShellCommand` with the intended worker subscriber. It prints [Google Cloud Shell](https://shell.cloud.google.com/) and one ready-to-paste setup block, not a Google verification code or a host terminal command. Send only the link, numbered instructions, and block to the project administrator after approval. After they report success, run the printed agent-only `--use-existing` command on the worker. It does not transfer the administrator's sign-in or authorize Gmail.
+**When the agent needs project access, run the plan's `cloudAccessCommand`.** Supply the identity the agent can actually use as `--provisioner` (not the mailbox owner's email). Send the administrator the generated **Gmail API**, **Pub/Sub API**, and **Project IAM** Console links and instructions. They click **Enable** where needed and **Grant access** to that identity. The agent then runs the printed `afterConsoleGrantCommand` to provision resources. No Cloud Shell, SSH, or pasted codes are needed for this route. Cloud Shell is optional and does not grant access to the agent.
 
 **Run the action printed for each step:**
 

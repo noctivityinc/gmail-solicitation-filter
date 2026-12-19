@@ -3,11 +3,11 @@ import fs from 'node:fs';
 import {PubSub} from '@google-cloud/pubsub';
 import {authorize,credentials,gmailClient,validateScopes} from '../src/auth.js';
 import {atomicJSON,loadConfig,lock,privateFile,readJSON,setup} from '../src/storage.js';
-import {cloudShellHandoff,gcloud,parseOptions,provisionCloud,setupPlan} from '../src/guided-setup.js';
+import {cloudShellHandoff,consoleAccessHandoff,gcloud,parseOptions,provisionCloud,setupPlan} from '../src/guided-setup.js';
 
 async function main(args){
  if(args.includes('--help')||args.includes('-h')){
-  console.log('npm run setup:guided -- --project PROJECT_ID --mailbox EMAIL [--config ABSOLUTE_PATH] [--topic ID] [--subscription ID]\nActions (one per run): --provision or --cloud-shell (both require --subscriber user:EMAIL|serviceAccount:EMAIL); --use-existing (save previously provisioned IDs); --authorize (private terminal, prepared callback); --verify (live read-only). No action: create missing local config and show the three-step plan.');return;
+  console.log('npm run setup:guided -- --project PROJECT_ID --mailbox EMAIL [--config ABSOLUTE_PATH] [--topic ID] [--subscription ID]\nActions (one per run): --cloud-access --provisioner user:EMAIL|serviceAccount:EMAIL (generate Console handoff); --provision --subscriber user:EMAIL|serviceAccount:EMAIL (add --apis-enabled if the admin already enabled both APIs); --cloud-shell --subscriber TYPE:EMAIL (optional); --use-existing; --authorize; --verify. No action: create missing local config and show the three-step plan.');return;
  }
  if(process.platform!=='linux')throw Error('This release supports Linux only');
  const o=parseOptions(args);
@@ -20,6 +20,11 @@ async function main(args){
  const plan=setupPlan(o,{...config.pubsub,oauthMode:config.oauth?.mode,client:!!client,token,
   cloudAccess:o.action==='plan'&&gcloud(['projects','describe',o.project,`--project=${o.project}`]).ok});
  const out=value=>console.log(JSON.stringify(value,null,2));
+ if(o.action==='cloud-access'){
+  console.log(consoleAccessHandoff(o));
+  console.log(`\nAgent only after the administrator saves the grant: ${plan.steps[0].afterConsoleGrantCommand}`);
+  return;
+ }
  if(o.action==='cloud-shell'){
   const handoff=cloudShellHandoff(o);
   console.log(`Cloud Shell: ${handoff.cloudShellUrl}\n${handoff.instructions.map((line,i)=>`${i+1}. ${line}`).join('\n')}\n\n\`\`\`sh\n${handoff.block}\n\`\`\`\n\nAgent only after success: ${plan.steps[0].useExistingCommand}`);

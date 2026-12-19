@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {cloudShellHandoff, setupPlan, provisionCloud, parseOptions} from '../src/guided-setup.js';
+import {cloudShellHandoff, consoleAccessHandoff, setupPlan, provisionCloud, parseOptions} from '../src/guided-setup.js';
 const project='example-project';
 const input={project,mailbox:'owner@example.com',config:'/private/config.json',topic:'gmail-solicitations',subscription:'gmail-solicitations-worker'};
 
@@ -15,6 +15,7 @@ test('three steps by default, with a direct IAM link and no invented sign-in URL
  assert.equal(plan.steps[0].links.iam,`https://console.cloud.google.com/iam-admin/iam?project=${project}`);
  assert.match(plan.steps[0].next,/browser/i);
  assert.match(plan.steps[0].cloudShellCommand,/--cloud-shell/);
+ assert.match(plan.steps[0].cloudAccessCommand,/--cloud-access/);
  assert.match(plan.steps[1].next,/Web application/);
  assert.equal(plan.steps[1].signInUrl,undefined);
  assert.match(plan.steps[2].next,/dry-run/);
@@ -92,4 +93,19 @@ esac
  const good=execute(`projects/${project}/topics/${input.topic}`);
  assert.equal(good.status,0,good.stderr);assert.match(good.stdout,/Cloud setup complete/);
  assert.equal(fs.readFileSync(marker,'utf8'),'yes\nyes\n');
+});
+
+test('Console handoff generates project links and resumes with the named account without reenabling APIs',()=>{
+ const o={...input,provisioner:'user:agent@example.com',subscriber:'user:worker@example.com',apisEnabled:true};
+ const message=consoleAccessHandoff(o);
+ assert.match(message,/\/apis\/library\/gmail.googleapis.com\?project=example-project/);
+ assert.match(message,/\/apis\/library\/pubsub.googleapis.com\?project=example-project/);
+ assert.match(message,/\/iam-admin\/iam\?project=example-project/);
+ assert.match(message,/agent@example.com.*roles\/pubsub.admin/);
+ assert.throws(()=>consoleAccessHandoff(input),/agent-controlled/);
+ const cmd=setupPlan(o).steps[0].afterConsoleGrantCommand;
+ assert.match(cmd,/--apis-enabled.*--provisioner 'user:agent@example.com'/);
+ const calls=[];
+ provisionCloud(o,args=>{calls.push(args);return {ok:true,data:args.includes('describe')?{topic:`projects/${project}/topics/${input.topic}`}:{bindings:[]}};});
+ assert.ok(calls.every(args=>args.includes('--account=agent@example.com')&&args[0]==='pubsub'));
 });

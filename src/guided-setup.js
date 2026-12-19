@@ -14,11 +14,12 @@ export function parseOptions(args) {
   const flag=args[i];
   if(seen.has(flag))throw Error('Duplicate option');
   seen.add(flag);
-  if(['--authorize','--provision','--use-existing','--verify','--cloud-shell'].includes(flag)){
+  if(flag==='--apis-enabled'){o.apisEnabled=true;continue;}
+  if(['--authorize','--provision','--use-existing','--verify','--cloud-shell','--cloud-access'].includes(flag)){
    if(o.action!=='plan')throw Error('Choose one setup action per run');
    o.action=flag.slice(2);continue;
   }
-  if(!['--config','--project','--mailbox','--topic','--subscription','--subscriber'].includes(flag))throw Error('Unknown setup option');
+  if(!['--config','--project','--mailbox','--topic','--subscription','--subscriber','--provisioner'].includes(flag))throw Error('Unknown setup option');
   const value=args[++i];
   if(!value||value.startsWith('--'))throw Error(`Missing value for ${flag}`);
   o[flag.slice(2)]=value;
@@ -27,10 +28,28 @@ export function parseOptions(args) {
  if(!validEmail.test(o.mailbox||'')||o.mailbox.length>254)throw Error('Supply the intended Gmail --mailbox address');
  if(!validResource.test(o.topic)||!validResource.test(o.subscription))throw Error('Invalid topic or subscription ID');
  if((o.subscriber||['provision','cloud-shell'].includes(o.action))&&!validSubscriber.test(o.subscriber||''))throw Error('Supply the existing --subscriber as user:EMAIL or serviceAccount:EMAIL');
+ if((o.provisioner||o.action==='cloud-access')&&!validSubscriber.test(o.provisioner||''))throw Error('Supply the existing agent-controlled --provisioner as user:EMAIL or serviceAccount:EMAIL');
+ if(o.apisEnabled&&o.action!=='provision')throw Error('--apis-enabled is for --provision only');
  return o;
 }
 
 function names(o){return {topic:`projects/${o.project}/topics/${o.topic}`,subscription:`projects/${o.project}/subscriptions/${o.subscription}`};}
+export function consoleLinks(project){
+ if(!validProject.test(project))throw Error('Invalid Google Cloud project ID');
+ const base='https://console.cloud.google.com', query=`?project=${project}`;
+ return {console:`${base}/home/dashboard${query}`,iam:`${base}/iam-admin/iam${query}`,gmailApi:`${base}/apis/library/gmail.googleapis.com${query}`,pubsubApi:`${base}/apis/library/pubsub.googleapis.com${query}`};
+}
+export function consoleAccessHandoff(o){
+ const links=consoleLinks(o.project);
+ if(!validSubscriber.test(o.provisioner||''))throw Error('An existing agent-controlled provisioning identity is required');
+ const principal=o.provisioner.slice(o.provisioner.indexOf(':')+1);
+ return [
+  `Google Cloud project: ${o.project}`,
+  `1. Open ${links.gmailApi} and click Enable if shown. Do the same at ${links.pubsubApi}. If a page shows Manage, that API is already on.`,
+  `2. Open ${links.iam}. Click Grant access, enter ${principal} as the new principal, choose Pub/Sub Admin (roles/pubsub.admin), and save. Use this project only; an equivalent custom role is fine. Do not grant Owner or Editor. This temporary setup access can be removed after the agent verifies the subscription.`,
+  '3. Reply when both APIs are enabled and access is granted. The agent will create or verify the topic, subscription and runtime permissions. No passwords, keys, SSH or verification codes are needed for this handoff.'
+ ].join('\n');
+}
 export function cloudShellHandoff(o){
  const {topic,subscription}=names(o);
  if(!validProject.test(o.project)||!validResource.test(o.topic)||!validResource.test(o.subscription)||!validSubscriber.test(o.subscriber||''))throw Error('Invalid Cloud Shell handoff inputs');
@@ -68,8 +87,10 @@ export function setupPlan(o,status={}) {
  const params=['--project',o.project,'--mailbox',o.mailbox,'--config',o.config,'--topic',o.topic,'--subscription',o.subscription].map(quote).join(' ');
  const command=`npm run setup:guided -- ${params}`;
  const base='https://console.cloud.google.com', query=`?project=${o.project}`;
+ const cloudLinks=consoleLinks(o.project);
+ const accountArg=o.provisioner?` --provisioner ${quote(o.provisioner)}`:'';
  return {project:o.project,mailbox:o.mailbox,config:o.config, ...target,steps:[
-  {step:1,title:'Google Cloud setup',next:status.cloudAccess?'Project is readable with local gcloud. After approval, provision with the existing narrow subscriber identity. Read access does not prove write access.':'No local Cloud access confirmed. Use the approved shared browser if available. Otherwise run cloudShellCommand with the intended worker subscriber, and hand the administrator its Cloud Shell link and single setup block. Do not open a headless gcloud prompt, ask for SSH, or request a verification code.',links:{console:`${base}/home/dashboard${query}`,iam:`${base}/iam-admin/iam${query}`,shell:'https://shell.cloud.google.com/'},command:`${command} --provision --subscriber '<type:email>'`,cloudShellCommand:`${command} --cloud-shell --subscriber ${quote(o.subscriber||'<type:email>')}`,useExistingCommand:`${command} --use-existing`},
+  {step:1,title:'Google Cloud setup',next:status.cloudAccess?'Project is readable with local gcloud. After approval, provision with the existing narrow subscriber identity. Read access does not prove write access.':'No local Cloud access confirmed. Run cloudAccessCommand with an existing agent-controlled provisioning identity and send its Console links and click-by-click instructions to the project administrator. If no such identity exists, use approved shared browser sign-in or state the exact blocker; do not invent an identity or start an SSH/code relay.',links:cloudLinks,command:`${command} --provision --subscriber ${quote(o.subscriber||'<type:email>')}${accountArg}`,cloudAccessCommand:`${command} --cloud-access --provisioner ${quote(o.provisioner||'<type:email>')}${o.subscriber?` --subscriber ${quote(o.subscriber)}`:''}`,afterConsoleGrantCommand:`${command} --provision --apis-enabled --subscriber ${quote(o.subscriber||'<type:email>')}${accountArg}`,cloudShellCommand:`${command} --cloud-shell --subscriber ${quote(o.subscriber||'<type:email>')}`,useExistingCommand:`${command} --use-existing`},
   {step:2,title:'Gmail sign-in',next:status.client&&status.token?'Reuse the existing compatible grant if live verification confirms the intended mailbox. Do not generate another sign-in link.':!status.client?`Prepare a matching ${status.oauthMode==='web'?'Web application OAuth client and approved HTTPS callback':'Desktop app OAuth client and reachable loopback browser'} first. Then run the authorize command in a private terminal and provide only its generated sign-in/start link to the mailbox owner.`:'Confirm the configured callback is reachable. Then run the authorize command in a private terminal and provide only its generated link to the mailbox owner.',links:{oauthClients:`${base}/auth/clients${query}`},command:`${command} --authorize`},
   {step:3,title:'Verify, then dry-run',next:'Verify the live mailbox identity and subscriber permission. After approval and watch-owner coordination, run an explicit dry-run with models disabled. Setup never starts a watch or worker.',command:`${command} --verify`,baselineCommand:`node bin/gmail-filter.js run --dry-run --config ${quote(o.config)}`,watchCommand:`node bin/gmail-filter.js watch --dry-run --config ${quote(o.config)}`}
  ]};
@@ -83,9 +104,9 @@ export function gcloud(args){
 }
 export function provisionCloud(o,run=gcloud){
  const target=names(o);
- function call(args){return run([...args,`--project=${o.project}`]);}
+ function call(args){return run([...args,`--project=${o.project}`,...(o.provisioner?[`--account=${o.provisioner.split(':')[1]}`]:[])]);}
  function requireOk(result,label){if(!result.ok)throw Error(`Cloud provisioning stopped: ${label}. Check Google Cloud sign-in and project IAM; rerun to resume.`);return result.data;}
- requireOk(call(['services','enable','gmail.googleapis.com','pubsub.googleapis.com']),'enable Gmail and Pub/Sub APIs');
+ if(!o.apisEnabled)requireOk(call(['services','enable','gmail.googleapis.com','pubsub.googleapis.com']),'enable Gmail and Pub/Sub APIs');
  const topic=call(['pubsub','topics','describe',target.topic]);
  if(topic.missing)requireOk(call(['pubsub','topics','create',target.topic]),'create topic');
  else requireOk(topic,'read topic');
